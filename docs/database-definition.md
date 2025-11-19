@@ -1,540 +1,519 @@
-# Documento de Modelo de Datos – PuntoHack MVP Pro
+<div align="center">
 
-## 1. Introducción
+# 🗄️ Database Model Document
+## PuntoHack MVP Pro
 
-Este documento describe el **modelo de datos relacional** del MVP Pro de PuntoHack, basado en PostgreSQL.
+**Version:** 1.0  
+**Last Updated:** November 2025  
+**Database:** PostgreSQL (Supabase)  
+**ORM:** Prisma
 
-El objetivo es:
+[Introduction](#1-introduction) • [Entity Descriptions](#2-entity-descriptions) • [Relationships](#3-relationships-summary) • [ERM Diagram](#4-complete-erm-diagram)
 
-- Definir claramente cada tabla, sus campos y relaciones.
-- Alinear el modelo con los flujos funcionales de:
-    - Participante (Hacker)
-    - Juez
-    - Organizador / Admin
-    - Sponsor / Empresa
-- Proveer un **ERM en formato Eraser** como fuente de verdad visual para el diseño y la implementación (Prisma, migraciones, etc.).
-
-El modelo está organizado en tres grandes dominios:
-
-1. **Core de hackathon y participación**
-2. **Evaluación y jueces**
-3. **Sponsors, organizaciones y challenges**
+</div>
 
 ---
 
-## 2. Descripción de tablas
+## Table of Contents
 
-### 2.1. `perfiles`
-
-**Propósito**
-Representa la identidad interna de los usuarios en PuntoHack. Es el puente entre el sistema de autenticación (Clerk) y el dominio de negocio (hackathones, equipos, jueces, sponsors).
-
-**Campos**
-
-- `id string pk`
-Identificador interno único del perfil (cuid/uuid). Es el valor referenciado desde la mayoría de las relaciones.
-- `user_id string`
-ID del usuario en Clerk. Permite vincular la sesión autenticada con el perfil interno.
-- `nombre string`
-Nombre del usuario mostrado en la plataforma.
-- `rol string`
-Rol global de la cuenta: `PARTICIPANT`, `JUDGE`, `ORGANIZER`, `ADMIN`, `SPONSOR`.
-Este rol alimenta las decisiones de RBAC (qué paneles y acciones tiene disponibles).
-- `creado_en timestamp`
-Fecha y hora de creación del perfil.
-
-**Relaciones**
-
-- Referenciado por:
-    - `participaciones_hackathon.perfil_id`
-    - `miembros_equipo.perfil_id`
-    - `puntuaciones.juez_id`
-    - `jueces_hackathon.perfil_id`
-    - `asignaciones_juez_submission.juez_id`
-    - `miembros_organizacion.perfil_id`
-    - `shortlists_sponsor.perfil_id`
-
-**Uso típico**
-
-- Al loguearse con Clerk, se busca/crea un registro en `perfiles`.
-- Como origen de verdad para el rol del usuario en la app.
-- Para asociar acciones de usuario a entidades del dominio (equipos, puntuaciones, organizaciones, etc.).
+1. [Introduction](#1-introduction)
+2. [Entity Descriptions](#2-entity-descriptions)
+   - [Core Domain](#core-domain)
+   - [Evaluation Domain](#evaluation-domain)
+   - [Sponsor Domain](#sponsor-domain)
+3. [Relationships Summary](#3-relationships-summary)
+4. [Complete ERM Diagram](#4-complete-erm-diagram)
 
 ---
 
-### 2.2. `hackathones`
+## 1. Introduction
 
-**Propósito**
-Modela cada hackathon gestionado en la plataforma, con su configuración básica, estado y ventanas de tiempo.
+This document describes the **relational data model** for PuntoHack MVP Pro, based on PostgreSQL.
 
-**Campos**
+### Objectives
 
-- `id string pk`
-Identificador único del hackathon.
-- `nombre string`
-Nombre del evento (ej. “PuntoHack LATAM 2025”).
-- `slug string`
-Identificador legible para URLs (`/hackathons/puntohack-latam-2025`). Debe ser único.
-- `descripcion string`
-Descripción general, reglas, contexto del evento.
-- `estado string`
-Estado del ciclo de vida del hackathon:
-`DRAFT`, `REGISTRATION`, `RUNNING`, `JUDGING`, `FINISHED`.
-- Ventanas de tiempo:
-    - `inicia_en timestamp`
-    - `termina_en timestamp`
-    - `registro_abre_en timestamp`
-    - `registro_cierra_en timestamp`
-    - `evaluacion_inicia_en timestamp`
-    - `evaluacion_finaliza_en timestamp`
-- `creado_en timestamp`
-Fecha de creación del registro.
+- ✅ Clearly define each table, its fields, and relationships
+- ✅ Align the model with functional flows for:
+  - Participant (Hacker)
+  - Judge
+  - Organizer / Admin
+  - Sponsor / Company
+- ✅ Provide an **ERM in Eraser format** as visual source of truth for design and implementation (Prisma, migrations, etc.)
 
-**Relaciones**
+### Domain Organization
 
-- Referenciado por:
-    - `participaciones_hackathon.hackathon_id`
-    - `equipos.hackathon_id`
-    - `submissions.hackathon_id`
-    - `criterios.hackathon_id`
-    - `puntuaciones.hackathon_id`
-    - `jueces_hackathon.hackathon_id`
-    - `patrocinios.hackathon_id`
-    - `challenges.hackathon_id`
+The model is organized into three major domains:
 
-**Uso típico**
-
-- Pantalla de lista de hackathones en `/dashboard`.
-- Control de permisos por estado:
-    - `REGISTRATION` → permite inscripción.
-    - `RUNNING` → permite crear/editar submissions.
-    - `JUDGING` → permite a jueces puntuar.
-    - `FINISHED` → todo en modo solo lectura.
-- Búsquedas por `slug` para construir rutas amigables.
+1. **🎮 Core: Hackathon and Participation**
+2. **⚖️ Evaluation: Judges and Scoring**
+3. **🏢 Sponsors: Organizations and Challenges**
 
 ---
 
-### 2.3. `participaciones_hackathon`
+## 2. Entity Descriptions
 
-**Propósito**
-Registra que un perfil está inscrito formalmente en un hackathon, independientemente de si ya pertenece o no a un equipo.
+## Core Domain
 
-**Campos**
+### 2.1. `profiles`
 
-- `id string pk`
-- `hackathon_id string` – FK a `hackathones.id`.
-- `perfil_id string` – FK a `perfiles.id`.
-- `creado_en timestamp`
+**Purpose:**  
+Represents the internal identity of users in PuntoHack. It's the bridge between the authentication system (Clerk) and the business domain (hackathons, teams, judges, sponsors).
 
-**Relaciones**
+**Fields:**
 
-- `participaciones_hackathon.hackathon_id > hackathones.id`
-- `participaciones_hackathon.perfil_id > perfiles.id`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique internal profile identifier (cuid/uuid) |
+| `user_id` | string | User ID in Clerk. Links authenticated session with internal profile |
+| `name` | string | User's display name on the platform |
+| `role` | string | Global account role: `PARTICIPANT`, `JUDGE`, `ORGANIZER`, `ADMIN`, `SPONSOR` |
+| `created_at` | timestamp | Profile creation date and time |
 
-**Uso típico**
+**Referenced By:**
+- `hackathon_participations.profile_id`
+- `team_members.profile_id`
+- `scores.judge_id`
+- `hackathon_judges.profile_id`
+- `judge_submission_assignments.judge_id`
+- `organization_members.profile_id`
+- `sponsor_shortlists.profile_id`
 
-- Cuando un participante hace “Unirme a este hackathon”.
-- Para validar:
-    - Que solo usuarios inscritos puedan crear equipo o unirse a uno en ese hackathon.
-- Para estadísticas:
-    - Número de participantes por hackathon.
-
----
-
-### 2.4. `equipos`
-
-**Propósito**
-Representa un equipo dentro de un hackathon específico.
-
-**Campos**
-
-- `id string pk`
-- `hackathon_id string`
-Hackathon al que pertenece el equipo.
-- `nombre string`
-Nombre del equipo.
-- `codigo string`
-Código único de invitación que se puede compartir entre participantes para unirse al equipo.
-- `creado_en timestamp`
-
-**Relaciones**
-
-- `equipos.hackathon_id > hackathones.id`
-- Referenciado por:
-    - `miembros_equipo.equipo_id`
-    - `submissions.equipo_id`
-
-**Uso típico**
-
-- Pantalla `/teams/:id` para ver los datos de un equipo.
-- Flujo “Unirse a equipo por código”.
-- Validar que un equipo pertenece al mismo hackathon que el participante/submission.
+**Typical Usage:**
+- On Clerk login, search/create a record in `profiles`
+- Source of truth for user's role in the app
+- Associate user actions with domain entities (teams, scores, organizations, etc.)
 
 ---
 
-### 2.5. `miembros_equipo`
+### 2.2. `hackathons`
 
-**Propósito**
-Define la relación entre perfiles y equipos, es decir, qué miembros pertenecen a qué equipo.
+**Purpose:**  
+Models each hackathon managed on the platform, with its basic configuration, state, and time windows.
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `equipo_id string` – FK a `equipos.id`.
-- `perfil_id string` – FK a `perfiles.id`.
-- `creado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique hackathon identifier |
+| `name` | string | Event name (e.g., "PuntoHack LATAM 2025") |
+| `slug` | string (unique) | URL-friendly identifier (`/hackathons/puntohack-latam-2025`) |
+| `description` | string | General description, rules, event context |
+| `status` | string | Lifecycle state: `DRAFT`, `REGISTRATION`, `RUNNING`, `JUDGING`, `FINISHED` |
+| `starts_at` | timestamp | Hackathon start date/time |
+| `ends_at` | timestamp | Hackathon end date/time |
+| `registration_opens_at` | timestamp | Registration opening date/time |
+| `registration_closes_at` | timestamp | Registration closing date/time |
+| `judging_starts_at` | timestamp | Evaluation start date/time |
+| `judging_ends_at` | timestamp | Evaluation end date/time |
+| `created_at` | timestamp | Record creation date |
 
-**Relaciones**
+**Referenced By:**
+- `hackathon_participations.hackathon_id`
+- `teams.hackathon_id`
+- `submissions.hackathon_id`
+- `criteria.hackathon_id`
+- `scores.hackathon_id`
+- `hackathon_judges.hackathon_id`
+- `sponsorships.hackathon_id`
+- `challenges.hackathon_id`
 
-- `miembros_equipo.equipo_id > equipos.id`
-- `miembros_equipo.perfil_id > perfiles.id`
+**Typical Usage:**
+- Hackathon list screen at `/dashboard`
+- Permission control by state:
+  - `REGISTRATION` → allows registration
+  - `RUNNING` → allows creating/editing submissions
+  - `JUDGING` → allows judges to score
+  - `FINISHED` → everything in read-only mode
+- Searches by `slug` to build friendly routes
 
-**Uso típico**
+---
 
-- Generar la lista de miembros en `/teams/:id`.
-- Validar que el usuario que edita un submission pertenece al equipo dueño de ese submission.
-- Aplicar reglas de negocio:
-    - Un perfil no debería estar en más de un equipo por hackathon (regla a nivel servicio/índice).
+### 2.3. `hackathon_participations`
+
+**Purpose:**  
+Records that a profile is formally registered in a hackathon, regardless of whether they belong to a team yet.
+
+**Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `hackathon_id` | string (FK) | → `hackathons.id` |
+| `profile_id` | string (FK) | → `profiles.id` |
+| `created_at` | timestamp | Registration date |
+
+**Typical Usage:**
+- When a participant clicks "Join this hackathon"
+- To validate:
+  - Only registered users can create team or join one in that hackathon
+- For statistics:
+  - Number of participants per hackathon
+
+---
+
+### 2.4. `teams`
+
+**Purpose:**  
+Represents a team within a specific hackathon.
+
+**Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique team identifier |
+| `hackathon_id` | string (FK) | Hackathon the team belongs to |
+| `name` | string | Team name |
+| `code` | string (unique) | Unique invitation code to share among participants |
+| `created_at` | timestamp | Creation date |
+
+**Referenced By:**
+- `team_members.team_id`
+- `submissions.team_id`
+
+**Typical Usage:**
+- Screen `/teams/:id` to view team data
+- "Join team by code" flow
+- Validate that a team belongs to the same hackathon as participant/submission
+
+---
+
+### 2.5. `team_members`
+
+**Purpose:**  
+Defines the relationship between profiles and teams, i.e., which members belong to which team.
+
+**Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `team_id` | string (FK) | → `teams.id` |
+| `profile_id` | string (FK) | → `profiles.id` |
+| `created_at` | timestamp | Membership creation date |
+
+**Typical Usage:**
+- Generate member list in `/teams/:id`
+- Validate that user editing a submission belongs to the team owning that submission
+- Apply business rules:
+  - A profile shouldn't be in more than one team per hackathon (service-level/index rule)
 
 ---
 
 ### 2.6. `submissions`
 
-**Propósito**
-Almacena los proyectos enviados por los equipos para un hackathon concreto.
+**Purpose:**  
+Stores projects submitted by teams for a specific hackathon.
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `hackathon_id string` – FK a `hackathones.id`.
-- `equipo_id string` – FK a `equipos.id`.
-- `titulo string`
-- `descripcion string`
-- `url_repositorio string`
-- `url_demo string`
-- `enlaces_extra string`
-Texto o JSON (ej. links adicionales, documentación).
-- `challenge_id string` – FK opcional a `challenges.id`
-Indica a qué challenge de un sponsor aplica el proyecto.
-- `creado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique submission identifier |
+| `hackathon_id` | string (FK) | → `hackathons.id` |
+| `team_id` | string (FK) | → `teams.id` |
+| `title` | string | Project title |
+| `description` | string | Project description |
+| `repo_url` | string | Repository URL |
+| `demo_url` | string | Demo URL |
+| `extra_links` | string | Text or JSON (e.g., additional links, documentation) |
+| `challenge_id` | string (FK) | → `challenges.id` (optional) |
+| `created_at` | timestamp | Submission creation date |
 
-**Relaciones**
+**Referenced By:**
+- `scores.submission_id`
+- `judge_submission_assignments.submission_id`
+- `sponsor_shortlists.submission_id`
 
-- `submissions.hackathon_id > hackathones.id`
-- `submissions.equipo_id > equipos.id`
-- `submissions.challenge_id > challenges.id`
-- Referenciado por:
-    - `puntuaciones.submission_id`
-    - `asignaciones_juez_submission.submission_id`
-    - `shortlists_sponsor.submission_id`
-
-**Uso típico**
-
-- Vista de detalle `/submission/:id`.
-- Listado de submissions para jueces.
-- Cálculo de leaderboard.
-- Filtrado de submissions por challenge desde el panel de sponsor.
+**Typical Usage:**
+- Detail view `/submission/:id`
+- Submission listing for judges
+- Leaderboard calculation
+- Filter submissions by challenge from sponsor panel
 
 ---
 
-### 2.7. `criterios`
+## Evaluation Domain
 
-**Propósito**
-Define los criterios de evaluación que se aplican en un hackathon (ej. Innovación, Impacto, Ejecución técnica).
+### 2.7. `criteria`
 
-**Campos**
+**Purpose:**  
+Defines the evaluation criteria that apply to a hackathon (e.g., Innovation, Impact, Technical Execution).
 
-- `id string pk`
-- `hackathon_id string`
-- `nombre string`
-- `descripcion string`
-- `peso int`
-Peso relativo de este criterio dentro del total (por ejemplo suma 100 entre todos).
-- `creado_en timestamp`
+**Fields:**
 
-**Relaciones**
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique criterion identifier |
+| `hackathon_id` | string (FK) | → `hackathons.id` |
+| `name` | string | Criterion name |
+| `description` | string | Criterion description |
+| `weight` | int | Relative weight within total (e.g., sum 100 across all) |
+| `created_at` | timestamp | Creation date |
 
-- `criterios.hackathon_id > hackathones.id`
-- Referenciado por:
-    - `puntuaciones.criterio_id`
+**Referenced By:**
+- `scores.criterion_id`
 
-**Uso típico**
-
-- Pestaña “Criterios” en `/admin/hackathons/:id`.
-- Formulario de evaluación del juez:
-    - Lista de criterios y sus pesos.
-- Lógica de cálculo de score final del submission.
-
----
-
-### 2.8. `puntuaciones`
-
-**Propósito**
-Almacena las calificaciones que un juez da a un submission para un criterio específico.
-
-**Campos**
-
-- `id string pk`
-- `submission_id string`
-- `juez_id string` – FK a `perfiles.id`.
-- `criterio_id string`
-- `hackathon_id string`
-Redundante pero útil para filtrado y realtime.
-- `valor int`
-Puntuación numérica (p.ej. 0–10).
-- `comentario string`
-Comentario opcional.
-- `creado_en timestamp`
-- `actualizado_en timestamp`
-
-**Relaciones**
-
-- `puntuaciones.submission_id > submissions.id`
-- `puntuaciones.juez_id > perfiles.id`
-- `puntuaciones.criterio_id > criterios.id`
-- `puntuaciones.hackathon_id > hackathones.id`
-
-**Uso típico**
-
-- Pantalla de juez para crear/editar calificaciones.
-- Cálculo de scores agregados por submission.
-- Fuente de eventos para Supabase Realtime:
-    - Cada cambio en `puntuaciones` actualiza el leaderboard en vivo.
+**Typical Usage:**
+- "Criteria" tab in `/admin/hackathons/:id`
+- Judge evaluation form:
+  - List of criteria and their weights
+- Final submission score calculation logic
 
 ---
 
-### 2.9. `jueces_hackathon`
+### 2.8. `scores`
 
-**Propósito**
-Modela qué perfiles actúan como jueces en un hackathon específico.
+**Purpose:**  
+Stores the scores that a judge gives to a submission for a specific criterion.
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `hackathon_id string`
-- `perfil_id string` – juez.
-- `creado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique score identifier |
+| `submission_id` | string (FK) | → `submissions.id` |
+| `judge_id` | string (FK) | → `profiles.id` |
+| `criterion_id` | string (FK) | → `criteria.id` |
+| `hackathon_id` | string | Redundant but useful for filtering and realtime |
+| `value` | int | Numeric score (e.g., 0-10) |
+| `comment` | string | Optional comment |
+| `created_at` | timestamp | Creation date |
+| `updated_at` | timestamp | Last update date |
 
-**Relaciones**
+**Unique Constraint:** `[submission_id, judge_id, criterion_id]`
 
-- `jueces_hackathon.hackathon_id > hackathones.id`
-- `jueces_hackathon.perfil_id > perfiles.id`
-
-**Uso típico**
-
-- En `/judge`:
-    - “Traer todos los hackathones donde este perfil es juez”.
-- Pestaña “Jueces” en `/admin/hackathons/:id`:
-    - Gestionar la lista de jueces asignados.
-- Validación:
-    - Solo perfiles asignados como jueces pueden crear `puntuaciones` para un hackathon.
-
----
-
-### 2.10. `asignaciones_juez_submission`
-
-**Propósito**
-Permite definir qué submissions específicos debe evaluar cada juez (para no obligar a que todos vean todo).
-
-**Campos**
-
-- `id string pk`
-- `submission_id string`
-- `juez_id string`
-- `creado_en timestamp`
-
-**Relaciones**
-
-- `asignaciones_juez_submission.submission_id > submissions.id`
-- `asignaciones_juez_submission.juez_id > perfiles.id`
-
-**Uso típico**
-
-- En `/judge`:
-    - “Consultar submissions asignados a este juez en este hackathon”.
-- Validación adicional en backend:
-    - Antes de crear una `puntuacion`, comprobar si el juez tiene asignación sobre ese submission (si la política lo exige).
+**Typical Usage:**
+- Judge screen to create/edit scores
+- Aggregate score calculation per submission
+- Source of events for Supabase Realtime:
+  - Each change in `scores` updates the live leaderboard
 
 ---
 
-### 2.11. `organizaciones`
+### 2.9. `hackathon_judges`
 
-**Propósito**
-Representa entidades como empresas, sponsors u organizaciones asociadas a la plataforma.
+**Purpose:**  
+Models which profiles act as judges in a specific hackathon.
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `nombre string`
-- `descripcion string`
-- `logo_url string`
-- `industria string`
-- `tipo string`
-Ejemplo: `SPONSOR`, `ORGANIZER`, `OTHER`.
-- `creado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `hackathon_id` | string (FK) | → `hackathons.id` |
+| `profile_id` | string (FK) | → `profiles.id` (judge) |
+| `created_at` | timestamp | Assignment date |
 
-**Relaciones**
-
-- Referenciada por:
-    - `miembros_organizacion.organizacion_id`
-    - `patrocinios.organizacion_id`
-
-**Uso típico**
-
-- Como base para sponsors:
-    - Organización sponsor que participa en hackathones.
-- Como organizador:
-    - Para hackathones organizados por una entidad concreta.
+**Typical Usage:**
+- In `/judge`:
+  - "Fetch all hackathons where this profile is a judge"
+- "Judges" tab in `/admin/hackathons/:id`:
+  - Manage assigned judges list
+- Validation:
+  - Only profiles assigned as judges can create `scores` for a hackathon
 
 ---
 
-### 2.12. `miembros_organizacion`
+### 2.10. `judge_submission_assignments`
 
-**Propósito**
-Define qué perfiles pueden operar en nombre de una organización, incluyendo roles internos.
+**Purpose:**  
+Allows defining which specific submissions each judge should evaluate (to avoid forcing all to see all).
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `organizacion_id string`
-- `perfil_id string`
-- `rol string`
-Ejemplo: `OWNER`, `MANAGER`, `VIEWER`.
-- `creado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `submission_id` | string (FK) | → `submissions.id` |
+| `judge_id` | string (FK) | → `profiles.id` |
+| `created_at` | timestamp | Assignment date |
 
-**Relaciones**
-
-- `miembros_organizacion.organizacion_id > organizaciones.id`
-- `miembros_organizacion.perfil_id > perfiles.id`
-
-**Uso típico**
-
-- Panel de sponsor (`/sponsor`):
-    - Determinar qué usuarios tienen acceso a la organización.
-- Control de permisos:
-    - Solo `OWNER/MANAGER` pueden crear challenges, manejar patrocinios, etc.
+**Typical Usage:**
+- In `/judge`:
+  - "Query submissions assigned to this judge in this hackathon"
+- Additional backend validation:
+  - Before creating a `score`, check if judge has assignment over that submission (if policy requires it)
 
 ---
 
-### 2.13. `patrocinios`
+## Sponsor Domain
 
-**Propósito**
-Modela la relación entre una organización sponsor y un hackathon concreto, incluyendo su nivel de patrocinio.
+### 2.11. `organizations`
 
-**Campos**
+**Purpose:**  
+Represents entities like companies, sponsors, or organizations associated with the platform.
 
-- `id string pk`
-- `organizacion_id string`
-- `hackathon_id string`
-- `tier string`
-Ejemplo: `DIAMANTE`, `PLATINO`, `ORO`, `OTRO`.
-- `creado_en timestamp`
+**Fields:**
 
-**Relaciones**
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique organization identifier |
+| `name` | string | Organization name |
+| `description` | string | Description |
+| `logo_url` | string | Logo URL |
+| `industry` | string | Industry/sector |
+| `type` | string | Example: `SPONSOR`, `ORGANIZER`, `OTHER` |
+| `created_at` | timestamp | Creation date |
 
-- `patrocinios.organizacion_id > organizaciones.id`
-- `patrocinios.hackathon_id > hackathones.id`
-- Referenciado por:
-    - `challenges.patrocinio_id`
+**Referenced By:**
+- `organization_members.organization_id`
+- `sponsorships.organization_id`
 
-**Uso típico**
+**Typical Usage:**
+- As base for sponsors:
+  - Sponsor organization participating in hackathons
+- As organizer:
+  - For hackathons organized by a specific entity
 
-- Pestaña “Sponsors” en `/admin/hackathons/:id`:
-    - Listar sponsors y tiers.
-- En la UI pública del hackathon:
-    - Mostrar logos y nivel de patrocinio.
-- Panel sponsor:
-    - Listar hackathones patrocinados por su organización.
+---
+
+### 2.12. `organization_members`
+
+**Purpose:**  
+Defines which profiles can operate on behalf of an organization, including internal roles.
+
+**Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `organization_id` | string (FK) | → `organizations.id` |
+| `profile_id` | string (FK) | → `profiles.id` |
+| `role` | string | Example: `OWNER`, `MANAGER`, `VIEWER` |
+| `created_at` | timestamp | Membership date |
+
+**Unique Constraint:** `[organization_id, profile_id]`
+
+**Typical Usage:**
+- Sponsor panel (`/sponsor`):
+  - Determine which users have access to the organization
+- Permission control:
+  - Only `OWNER`/`MANAGER` can create challenges, manage sponsorships, etc.
+
+---
+
+### 2.13. `sponsorships`
+
+**Purpose:**  
+Models the relationship between a sponsor organization and a specific hackathon, including their sponsorship level.
+
+**Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `organization_id` | string (FK) | → `organizations.id` |
+| `hackathon_id` | string (FK) | → `hackathons.id` |
+| `tier` | string | Example: `DIAMOND`, `PLATINUM`, `GOLD`, `OTHER` |
+| `created_at` | timestamp | Sponsorship date |
+
+**Referenced By:**
+- `challenges.sponsorship_id`
+
+**Typical Usage:**
+- "Sponsors" tab in `/admin/hackathons/:id`:
+  - List sponsors and tiers
+- In public hackathon UI:
+  - Display logos and sponsorship level
+- Sponsor panel:
+  - List hackathons sponsored by their organization
 
 ---
 
 ### 2.14. `challenges`
 
-**Propósito**
-Definir los challenges (retos) que un sponsor lanza dentro de un hackathon determinado.
+**Purpose:**  
+Define the challenges that a sponsor launches within a specific hackathon.
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `hackathon_id string`
-- `patrocinio_id string`
-- `titulo string`
-- `descripcion string`
-- `tags string`
-Representación de tags (JSON o CSV) que categorizan el challenge.
-- `creado_en timestamp`
-- `actualizado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique challenge identifier |
+| `hackathon_id` | string (FK) | → `hackathons.id` |
+| `sponsorship_id` | string (FK) | → `sponsorships.id` |
+| `title` | string | Challenge title |
+| `description` | string | Detailed challenge description |
+| `tags` | string | Tag representation (JSON or CSV) categorizing the challenge |
+| `created_at` | timestamp | Creation date |
+| `updated_at` | timestamp | Last update date |
 
-**Relaciones**
+**Referenced By:**
+- `submissions.challenge_id`
 
-- `challenges.hackathon_id > hackathones.id`
-- `challenges.patrocinio_id > patrocinios.id`
-- Referenciado por:
-    - `submissions.challenge_id`
-
-**Uso típico**
-
-- Detalle de hackathon:
-    - Mostrar lista de challenges disponibles.
-- Panel sponsor:
-    - Crear/editar/eliminar challenges asociados a su patrocinio en ese hackathon.
+**Typical Usage:**
+- Hackathon detail:
+  - Display list of available challenges
+- Sponsor panel:
+  - Create/edit/delete challenges associated with their sponsorship in that hackathon
 - Submissions:
-    - Permitir que un equipo elija a qué challenge se está postulando.
+  - Allow team to choose which challenge they're applying to
 
 ---
 
-### 2.15. `shortlists_sponsor`
+### 2.15. `sponsor_shortlists`
 
-**Propósito**
-Almacena el shortlist (favoritos) de un sponsor (o representante) sobre submissions de un hackathon.
+**Purpose:**  
+Stores a sponsor's (or representative's) shortlist (favorites) of submissions from a hackathon.
 
-**Campos**
+**Fields:**
 
-- `id string pk`
-- `perfil_id string`
-- `submission_id string`
-- `creado_en timestamp`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string (PK) | Unique identifier |
+| `profile_id` | string (FK) | → `profiles.id` |
+| `submission_id` | string (FK) | → `submissions.id` |
+| `created_at` | timestamp | Shortlist date |
 
-**Relaciones**
+**Unique Constraint:** `[profile_id, submission_id]`
 
-- `shortlists_sponsor.perfil_id > perfiles.id`
-- `shortlists_sponsor.submission_id > submissions.id`
-
-**Uso típico**
-
-- Pestaña “Shortlist” en panel sponsor:
-    - Mostrar todos los submissions marcados como favoritos por un sponsor.
-- Permitir togglear:
-    - “Agregar / quitar de shortlist”.
-- Servir de base para posteriores procesos:
-    - Contacto post-evento.
-    - Premios adicionales.
-    - Reportes específicos para sponsors.
+**Typical Usage:**
+- "Shortlist" tab in sponsor panel:
+  - Display all submissions marked as favorites by a sponsor
+- Allow toggling:
+  - "Add / remove from shortlist"
+- Serve as base for subsequent processes:
+  - Post-event contact
+  - Additional prizes
+  - Specific reports for sponsors
 
 ---
 
-## 3. Resumen de relaciones clave
+## 3. Relationships Summary
 
-- Un `perfil` puede:
-    - Participar en muchos `hackathones` a través de `participaciones_hackathon`.
-    - Formar parte de varios `equipos` (uno por hackathon según regla de negocio).
-    - Evaluar muchos `submissions` como juez a través de `puntuaciones`.
-    - Ser juez en varios hackathones (`jueces_hackathon`).
-    - Estar asignado a evaluar submissions concretos (`asignaciones_juez_submission`).
-    - Ser miembro de varias `organizaciones` (`miembros_organizacion`).
-    - Marcar muchos `submissions` en su shortlist (`shortlists_sponsor`).
-- Un `hackathon` agrupa:
-    - `equipos`, `participaciones_hackathon`, `submissions`, `criterios`, `puntuaciones`, `jueces_hackathon`, `patrocinios`, `challenges`.
-- Un `patrocinio` une:
-    - `organizacion` + `hackathon`, y sirve como base de los `challenges`.
-- Los `challenges` conectan:
-    - Sponsors ↔︎ hackathones ↔︎ submissions.
+### Profile Relationships
+
+A `profile` can:
+- ✅ Participate in many `hackathons` through `hackathon_participations`
+- ✅ Be part of several `teams` (one per hackathon per business rule)
+- ✅ Evaluate many `submissions` as judge through `scores`
+- ✅ Be judge in several hackathons (`hackathon_judges`)
+- ✅ Be assigned to evaluate specific submissions (`judge_submission_assignments`)
+- ✅ Be member of several `organizations` (`organization_members`)
+- ✅ Mark many `submissions` in their shortlist (`sponsor_shortlists`)
+
+### Hackathon Relationships
+
+A `hackathon` groups:
+- `teams`, `hackathon_participations`, `submissions`, `criteria`, `scores`, `hackathon_judges`, `sponsorships`, `challenges`
+
+### Sponsorship Relationships
+
+A `sponsorship` unites:
+- `organization` + `hackathon`, and serves as base for `challenges`
+
+### Challenge Relationships
+
+`challenges` connect:
+- Sponsors ↔︎ hackathons ↔︎ submissions
 
 ---
 
-## 4. ERM completo (Eraser.io)
+## 4. Complete ERM Diagram
 
-Este es el ERM final, listo para pegar en Eraser:
+### Eraser.io Format
+
+Ready to paste into Eraser for visual representation:
 
 ```
 direction right
@@ -542,178 +521,204 @@ colorMode pastel
 styleMode shadow
 typeface clean
 
-perfiles [icon: user, color: blue] {
+profiles [icon: user, color: blue] {
   id string pk
-  user_id string        // ID del usuario en Clerk (único a nivel aplicación)
-  nombre string
-  rol string            // enum: PARTICIPANT, JUDGE, ORGANIZER, ADMIN, SPONSOR
-  creado_en timestamp
+  user_id string        // Clerk user ID (unique at application level)
+  name string
+  role string           // enum: PARTICIPANT, JUDGE, ORGANIZER, ADMIN, SPONSOR
+  created_at timestamp
 }
 
-hackathones [icon: calendar, color: blue] {
+hackathons [icon: calendar, color: blue] {
   id string pk
-  nombre string
-  slug string           // único
-  descripcion string
-  estado string         // enum: DRAFT, REGISTRATION, RUNNING, JUDGING, FINISHED
-  inicia_en timestamp
-  termina_en timestamp
-  registro_abre_en timestamp
-  registro_cierra_en timestamp
-  evaluacion_inicia_en timestamp
-  evaluacion_finaliza_en timestamp
-  creado_en timestamp
+  name string
+  slug string           // unique
+  description string
+  status string         // enum: DRAFT, REGISTRATION, RUNNING, JUDGING, FINISHED
+  starts_at timestamp
+  ends_at timestamp
+  registration_opens_at timestamp
+  registration_closes_at timestamp
+  judging_starts_at timestamp
+  judging_ends_at timestamp
+  created_at timestamp
 }
 
-participaciones_hackathon [icon: user, color: blue] {
+hackathon_participations [icon: user, color: blue] {
   id string pk
   hackathon_id string
-  perfil_id string
-  creado_en timestamp
+  profile_id string
+  created_at timestamp
 }
 
-equipos [icon: users, color: blue] {
+teams [icon: users, color: blue] {
   id string pk
   hackathon_id string
-  nombre string
-  codigo string         // código de invitación único
-  creado_en timestamp
+  name string
+  code string           // unique invitation code
+  created_at timestamp
 }
 
-miembros_equipo [icon: user-plus, color: blue] {
+team_members [icon: user-plus, color: blue] {
   id string pk
-  equipo_id string
-  perfil_id string
-  creado_en timestamp
+  team_id string
+  profile_id string
+  created_at timestamp
 }
 
 submissions [icon: file-text, color: green] {
   id string pk
   hackathon_id string
-  equipo_id string
-  titulo string
-  descripcion string
-  url_repositorio string
-  url_demo string
-  enlaces_extra string    // texto o JSON
-  challenge_id string     // opcional
-  creado_en timestamp
+  team_id string
+  title string
+  description string
+  repo_url string
+  demo_url string
+  extra_links string    // text or JSON
+  challenge_id string   // optional
+  created_at timestamp
 }
 
-criterios [icon: list, color: purple] {
+criteria [icon: list, color: purple] {
   id string pk
   hackathon_id string
-  nombre string
-  descripcion string
-  peso int                // peso relativo (ej: suma total 100)
-  creado_en timestamp
+  name string
+  description string
+  weight int            // relative weight (e.g., total sum 100)
+  created_at timestamp
 }
 
-puntuaciones [icon: star, color: purple] {
+scores [icon: star, color: purple] {
   id string pk
   submission_id string
-  juez_id string          // referencia a perfiles.id (rol JUDGE)
-  criterio_id string
+  judge_id string       // reference to profiles.id (JUDGE role)
+  criterion_id string
   hackathon_id string
-  valor int
-  comentario string
-  creado_en timestamp
-  actualizado_en timestamp
+  value int
+  comment string
+  created_at timestamp
+  updated_at timestamp
 }
 
-jueces_hackathon [icon: user-check, color: purple] {
+hackathon_judges [icon: user-check, color: purple] {
   id string pk
   hackathon_id string
-  perfil_id string        // perfil con rol JUDGE
-  creado_en timestamp
+  profile_id string     // profile with JUDGE role
+  created_at timestamp
 }
 
-asignaciones_juez_submission [icon: gavel, color: purple] {
+judge_submission_assignments [icon: gavel, color: purple] {
   id string pk
   submission_id string
-  juez_id string          // referencia a perfiles.id (rol JUDGE)
-  creado_en timestamp
+  judge_id string       // reference to profiles.id (JUDGE role)
+  created_at timestamp
 }
 
-organizaciones [icon: building, color: orange] {
+organizations [icon: building, color: orange] {
   id string pk
-  nombre string
-  descripcion string
+  name string
+  description string
   logo_url string
-  industria string
-  tipo string             // enum: SPONSOR, ORGANIZER, OTHER
-  creado_en timestamp
+  industry string
+  type string           // enum: SPONSOR, ORGANIZER, OTHER
+  created_at timestamp
 }
 
-miembros_organizacion [icon: user-check, color: orange] {
+organization_members [icon: user-check, color: orange] {
   id string pk
-  organizacion_id string
-  perfil_id string
-  rol string              // enum: OWNER, MANAGER, VIEWER
-  creado_en timestamp
+  organization_id string
+  profile_id string
+  role string           // enum: OWNER, MANAGER, VIEWER
+  created_at timestamp
 }
 
-patrocinios [icon: handshake, color: orange] {
+sponsorships [icon: handshake, color: orange] {
   id string pk
-  organizacion_id string
+  organization_id string
   hackathon_id string
-  tier string             // enum: DIAMANTE, PLATINO, ORO, OTRO
-  creado_en timestamp
+  tier string           // enum: DIAMOND, PLATINUM, GOLD, OTHER
+  created_at timestamp
 }
 
 challenges [icon: target, color: orange] {
   id string pk
   hackathon_id string
-  patrocinio_id string
-  titulo string
-  descripcion string
-  tags string             // JSON o CSV de tags
-  creado_en timestamp
-  actualizado_en timestamp
+  sponsorship_id string
+  title string
+  description string
+  tags string           // JSON or CSV tags
+  created_at timestamp
+  updated_at timestamp
 }
 
-shortlists_sponsor [icon: star, color: teal] {
+sponsor_shortlists [icon: star, color: teal] {
   id string pk
-  perfil_id string
+  profile_id string
   submission_id string
-  creado_en timestamp
+  created_at timestamp
 }
 
-%% RELACIONES PRINCIPALES
+%% MAIN RELATIONSHIPS
 
-participaciones_hackathon.hackathon_id > hackathones.id
-participaciones_hackathon.perfil_id > perfiles.id
+hackathon_participations.hackathon_id > hackathons.id
+hackathon_participations.profile_id > profiles.id
 
-equipos.hackathon_id > hackathones.id
-miembros_equipo.equipo_id > equipos.id
-miembros_equipo.perfil_id > perfiles.id
+teams.hackathon_id > hackathons.id
+team_members.team_id > teams.id
+team_members.profile_id > profiles.id
 
-submissions.hackathon_id > hackathones.id
-submissions.equipo_id > equipos.id
+submissions.hackathon_id > hackathons.id
+submissions.team_id > teams.id
 submissions.challenge_id > challenges.id
 
-criterios.hackathon_id > hackathones.id
+criteria.hackathon_id > hackathons.id
 
-puntuaciones.submission_id > submissions.id
-puntuaciones.juez_id > perfiles.id
-puntuaciones.criterio_id > criterios.id
-puntuaciones.hackathon_id > hackathones.id
+scores.submission_id > submissions.id
+scores.judge_id > profiles.id
+scores.criterion_id > criteria.id
+scores.hackathon_id > hackathons.id
 
-jueces_hackathon.hackathon_id > hackathones.id
-jueces_hackathon.perfil_id > perfiles.id
+hackathon_judges.hackathon_id > hackathons.id
+hackathon_judges.profile_id > profiles.id
 
-asignaciones_juez_submission.submission_id > submissions.id
-asignaciones_juez_submission.juez_id > perfiles.id
+judge_submission_assignments.submission_id > submissions.id
+judge_submission_assignments.judge_id > profiles.id
 
-miembros_organizacion.organizacion_id > organizaciones.id
-miembros_organizacion.perfil_id > perfiles.id
+organization_members.organization_id > organizations.id
+organization_members.profile_id > profiles.id
 
-patrocinios.organizacion_id > organizaciones.id
-patrocinios.hackathon_id > hackathones.id
+sponsorships.organization_id > organizations.id
+sponsorships.hackathon_id > hackathons.id
 
-challenges.hackathon_id > hackathones.id
-challenges.patrocinio_id > patrocinios.id
+challenges.hackathon_id > hackathons.id
+challenges.sponsorship_id > sponsorships.id
 
-shortlists_sponsor.perfil_id > perfiles.id
-shortlists_sponsor.submission_id > submissions.id
+sponsor_shortlists.profile_id > profiles.id
+sponsor_shortlists.submission_id > submissions.id
 ```
+
+---
+
+<div align="center">
+
+**[⬆ Back to Top](#-database-model-document)**
+
+---
+
+### Entity Summary
+
+| Domain | Entities | Purpose |
+|--------|----------|---------|
+| **🎮 Core** | 6 entities | Hackathons, teams, submissions, participations |
+| **⚖️ Evaluation** | 5 entities | Criteria, scores, judges, assignments |
+| **🏢 Sponsors** | 4 entities | Organizations, sponsorships, challenges, shortlists |
+
+**Total:** 15 core entities forming the complete PuntoHack data model
+
+---
+
+*Last Updated: November 2025*  
+*Document Version: 1.0*  
+*Database Engine: PostgreSQL (Supabase)*
+
+</div>

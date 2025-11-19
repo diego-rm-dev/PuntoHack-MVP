@@ -1,616 +1,632 @@
-# Documento de Diseño Técnico – MVP Pro PuntoHack
+<div align="center">
 
-## 0. Contexto y Objetivo
+# 📐 Technical Design Document
+## PuntoHack MVP Pro
 
-PuntoHack es una plataforma web para gestionar hackathones de forma centralizada, con foco en:
+**Version:** 1.0  
+**Last Updated:** November 2025  
+**Status:** Active Development
 
-* Operación completa del evento: inscripción, equipos, submissions, jueces, evaluación.
-* Leaderboard en tiempo real.
-* Base sólida para métricas avanzadas y features futuras (IA, reportes, sponsors, integraciones externas).
+[Overview](#1-context--objectives) • [Scope](#2-mvp-scope) • [Architecture](#3-technical-architecture) • [Data Model](#4-data-model) • [Auth & RBAC](#5-authentication--authorization)
 
-Este documento define el **MVP Pro** de PuntoHack, es decir:
-
-* Un producto **usable en un hackatón real** de 1–3 días.
-* Implementado de forma **profesional y escalable**.
-* Con **Supabase Realtime, RBAC, Zod y Sentry** ya integrados.
-* En un **monolito Next.js** bien estructurado, listo para crecer a un ecosistema (microapps, Turborepo, apps adicionales) sin reescribir el core.
-
-En esta versión ampliada, el MVP Pro considera **cuatro actores principales**:
-
-* Participant / Hacker
-* Judge
-* Organizer / Admin
-* Sponsor / Empresa
-
-Los sponsors en el MVP Pro tienen un alcance acotado pero funcional:
-
-* Se vinculan como organizaciones.
-* Definen challenges en hackathones donde tienen sponsorship.
-* Pueden explorar submissions y construir una shortlist.
-
-Las features de sponsor más avanzadas (reportes, métricas profundas, IA, pagos) quedan en la sección de futuras extensiones.
+</div>
 
 ---
 
-## 1. Alcance del MVP
+## Table of Contents
 
-### 1.1 Roles soportados
-
-Roles mínimos incluidos en el MVP Pro:
-
-* **Participant / Hacker**
-  Persona que participa en el hackatón, crea o se une a equipos, sube proyectos (submissions).
-
-* **Judge**
-  Evalúa submissions asignados según criterios parametrizables por hackathon.
-
-* **Organizer / Admin**
-  Configura hackathones, criterios de evaluación, asigna jueces, revisa equipos/submissions y ve el leaderboard.
-
-* **Sponsor / Empresa**
-  Representa una organización patrocinadora del hackathon. Puede gestionar su perfil de empresa, definir challenges en hackathones donde tiene sponsorship, navegar proyectos asociados y marcar favoritos (shortlist).
-
-> Nota: aunque el documento original consideraba sponsors “fuera de alcance” para el primer MVP, en este **MVP Pro** se incluyen con un alcance inicial operativo pero no avanzado (sin reportes complejos ni pagos todavía).
+1. [Context & Objectives](#1-context--objectives)
+2. [MVP Scope](#2-mvp-scope)
+   - [Supported Roles](#21-supported-roles)
+   - [Functional Flows](#22-functional-flows-by-role)
+   - [Non-Functional Requirements](#23-non-functional-requirements)
+3. [Technical Architecture](#3-technical-architecture)
+4. [Data Model](#4-data-model)
+5. [Authentication & Authorization](#5-authentication--authorization)
+6. [Validation Layer](#6-validation-layer)
+7. [Real-time Infrastructure](#7-real-time-infrastructure)
+8. [Observability & Error Handling](#8-observability--error-handling)
+9. [Configuration & Environments](#9-configuration--environments)
+10. [Technical Roadmap](#10-technical-roadmap)
+11. [Future Extensions](#11-future-extensions)
 
 ---
 
-### 1.2 Flujos funcionales por rol
+## 1. Context & Objectives
 
-#### 1.2.1 Participant / Hacker
+### 1.1 Overview
 
-El participante debe poder:
+**PuntoHack** is a comprehensive web platform designed to centralize hackathon management with focus on:
 
-1. **Autenticarse**
+- ✅ **Complete event operations:** Registration, teams, submissions, judges, evaluation
+- ✅ **Real-time leaderboard:** Live rankings updated in <1 second
+- ✅ **Solid foundation:** Built for advanced metrics and future features (AI, reports, sponsors, external integrations)
 
-   * Registro / login mediante Clerk.
-   * Creación/carga de **Profile** asociado al `userId` de Clerk.
-   * Completar su perfil con:
+### 1.2 MVP Pro Definition
 
-     * Nombre.
-     * Stack principal (opcional).
-     * Rol técnico preferido (frontend, backend, data, etc., opcional).
+This document defines the **MVP Pro** of PuntoHack:
 
-2. **Ver hackathones disponibles**
+| Characteristic | Description |
+|----------------|-------------|
+| **Usability** | Production-ready for real 1-3 day hackathons |
+| **Implementation** | Professional and scalable architecture |
+| **Technology Stack** | Supabase Realtime, RBAC, Zod, Sentry integrated from day one |
+| **Structure** | Well-structured Next.js monolith ready to evolve into ecosystem (microapps, Turborepo, additional apps) without core rewrite |
 
-   * Ruta `/dashboard`:
+### 1.3 Core Actors
 
-     * Mostrar lista de hackathones abiertos para inscripción (`status = REGISTRATION`).
-     * Mostrar hackathones en los que ya participa (cualquier estado).
-   * Cada hackathon debe mostrar:
+The MVP Pro considers **four primary actors**:
 
-     * Nombre, descripción corta.
-     * Fechas clave.
-     * Estado actual.
-     * Sponsors visibles y sus challenges (informativo).
+1. **🎮 Participant / Hacker** - Creates/joins teams, submits projects
+2. **⚖️ Judge** - Evaluates submissions based on configurable criteria
+3. **👔 Organizer / Admin** - Configures hackathons, manages judges, reviews results
+4. **🏢 Sponsor / Company** - Defines challenges, explores projects, builds shortlist
 
-3. **Participar en un hackathon**
-
-   * Desde el detalle del hackathon (`/hackathons/[hackathonId]`):
-
-     * Ver detalles completos: reglas, fechas, sponsors, criterios generales.
-     * Unirse como participante:
-
-       * Crear registro de participación (implícito vía `TeamMember`/inscripción o entidad específica).
-   * El sistema debe validar:
-
-     * Que el hackathon esté en estado `REGISTRATION` (o configuración que lo permita).
-     * Que el usuario tenga `Profile` creado.
-
-4. **Gestión de equipo**
-
-   * Crear equipo:
-
-     * Campos: nombre, descripción opcional.
-     * Asociación obligatoria al hackathon.
-     * Generación de un código único de invitación (`code`).
-     * Creación automática de un `TeamMember` para el creador.
-   * Unirse a un equipo existente:
-
-     * Ingresando código de equipo.
-     * Validando:
-
-       * Que el equipo pertenezca al hackathon.
-       * Que el hackathon permita nuevos miembros (estado).
-       * Que no haya superado un límite de miembros (si se define).
-   * Ver miembros del equipo.
-   * Compartir código/invitación.
-   * MVP:
-
-     * No se implementa expulsión de miembros.
-     * No hay roles internos complejos (propietario y miembros sin jerarquía de permisos interna).
-
-5. **Subir submission**
-
-   * Un submission final por equipo por hackathon (invariante del MVP).
-   * Campos mínimos:
-
-     * Título del proyecto.
-     * Descripción corta.
-     * URL del repositorio (GitHub, etc.).
-     * URL de demo (si aplica).
-     * Links adicionales opcionales.
-     * `challengeId` opcional, para indicar a qué reto de Sponsor responde el proyecto.
-   * Validaciones:
-
-     * El usuario debe ser miembro del equipo.
-     * El equipo debe pertenecer al hackathon.
-     * El hackathon debe estar en `RUNNING`.
-     * Debe estar dentro de la ventana de envío (antes de `judgingStartsAt`).
-   * Comportamiento:
-
-     * Si el equipo no tiene submission, se crea.
-     * Si ya existe, puede editar el submission mientras el hackathon esté en `RUNNING`.
-     * No permitir nuevos submissions ni ediciones si el hackathon está en `JUDGING` o `FINISHED`.
-
-6. **Ver leaderboard**
-
-   * Ver posición de su equipo en el ranking en `/hackathons/[hackathonId]/leaderboard`.
-   * Ver ranking global de equipos con puntajes:
-
-     * Puntaje total (sumatoria ponderada de criterios).
-   * Leaderboard actualizado en tiempo real:
-
-     * Cada `Score` nuevo o actualizado por un juez debe reflejarse en < 1s en la vista del participante.
+> **Note:** Sponsors have focused but functional scope in MVP Pro. Advanced features (detailed reports, deep AI metrics, payment processing) are planned for future extensions.
 
 ---
 
-#### 1.2.2 Judge
+## 2. MVP Scope
 
-El juez debe poder:
+### 2.1 Supported Roles
 
-1. **Acceder a su panel de juez**
+#### 🎮 Participant / Hacker
 
-   * Ruta `/judge`:
+**Person who participates in the hackathon, creates or joins teams, uploads projects (submissions).**
 
-     * Lista de hackathones donde ese `Profile` tiene rol `JUDGE` o está asignado como juez.
-     * Mostrar estado del hackathon (RUNNING, JUDGING, FINISHED).
-   * Seleccionar hackathon para ver proyectos a evaluar (normalmente activo en `JUDGING`).
-
-2. **Evaluar submissions**
-
-   * Lista de submissions asignados (modo simple MVP: todos los submissions del hackathon; modo avanzado opcional: `JudgeAssignment`).
-   * Para cada submission:
-
-     * Ver detalle:
-
-       * Datos del equipo (nombre, miembros).
-       * Datos del proyecto (título, descripción, URLs).
-       * Challenge asociado (si aplica).
-     * Ver criterios de evaluación del hackathon:
-
-       * Ejemplos: Innovación, Impacto, Ejecución técnica.
-       * Cada criterio tiene un peso (1–100) definido por el organizador.
-     * Ingresar puntaje por criterio:
-
-       * Valor entero (ej. 0–10).
-       * Definido por la plataforma; se valida el rango.
-
-3. **Guardar calificación**
-
-   * Al enviar calificaciones:
-
-     * Persistencia:
-
-       * Se hace `upsert` de `Score` para cada `(submissionId, judgeId, criterionId)`.
-     * Recalcular score total:
-
-       * El sistema debe poder consultar el puntaje total del submission como sumatoria ponderada de los criterios.
-       * Puede ser cálculo en query o pre-agregación si se optimiza más adelante.
-     * Disparar actualización en leaderboard:
-
-       * Supabase Realtime:
-
-         * Evento `postgres_changes` sobre tabla `Score`.
-         * Clientes suscritos (leaderboard participante, organizer, sponsor) re-fetch de datos.
-
-4. **Editar calificación (opcional en MVP)**
-
-   * Se permite actualizar calificaciones mientras el hackathon está en estado `JUDGING`.
-   * Restricción:
-
-     * No se pueden modificar scores si el hackathon está `FINISHED`.
-   * Cada cambio debe también disparar actualizaciones en leaderboard.
+**Core Capabilities:**
+- Authenticate via Clerk
+- Complete profile with technical stack and preferred role
+- Browse available hackathons
+- Create or join teams using invitation codes
+- Submit projects with repo/demo links
+- View real-time leaderboard
 
 ---
 
-#### 1.2.3 Organizer / Admin
+#### ⚖️ Judge
 
-El organizador debe poder:
+**Evaluates assigned submissions according to hackathon-specific parameterizable criteria.**
 
-1. **Autenticarse con rol de admin/organizer**
-
-   * Asignación de rol:
-
-     * Se puede hacer inicialmente por seeds o un panel simple interno.
-   * Autenticación vía Clerk.
-   * `Profile.role` en `{ORGANIZER, ADMIN}`.
-
-2. **Crear y gestionar hackathones**
-
-   * Crear hackathon:
-
-     * Nombre.
-     * Slug (único).
-     * Descripción.
-     * Fechas clave:
-
-       * Inicio inscripción (`registrationOpensAt`).
-       * Fin inscripción (`registrationClosesAt`).
-       * Inicio hackathon (`startsAt` o `runningStartsAt`).
-       * Fin hackathon (`endsAt` o `runningEndsAt`).
-       * Inicio de evaluación (`judgingStartsAt`).
-       * Fin de evaluación (`judgingEndsAt`).
-     * Estado inicial: `DRAFT`.
-   * Cambiar estado del hackathon siguiendo reglas simples:
-
-     * `DRAFT` → `REGISTRATION` → `RUNNING` → `JUDGING` → `FINISHED`.
-   * Validaciones:
-
-     * No permitir pasar a `RUNNING` si no hay criterios mínimos definidos.
-     * No permitir pasar a `JUDGING` si no hay al menos un juez asignado (regla recomendable).
-     * Validar coherencia de fechas (registration antes de running, running antes de judging, etc.).
-
-3. **Criterios de evaluación**
-
-   * Definir criterios para un hackathon:
-
-     * Nombre.
-     * Descripción corta.
-     * Peso (1–100).
-   * Operaciones:
-
-     * Crear criterio.
-     * Editar criterio.
-     * Eliminar criterio si no hay scores asociados (o usar soft-delete si se prefiere).
-   * Validaciones:
-
-     * Peso > 0.
-     * Opcional: validar que la suma de pesos sea 100 (recomendado pero no obligatorio en MVP; se puede usar como warning UI).
-
-4. **Gestión de jueces**
-
-   * Ver lista de usuarios con rol `JUDGE`.
-   * Asignar jueces a un hackathon:
-
-     * Guardar relación entre `Profile` (JUDGE) y `Hackathon`.
-   * Asignar jueces a submissions (modo opcional/futuro):
-
-     * Mínimo en MVP: todos los jueces evalúan todos los submissions.
-     * Extensión futura: tabla `JudgeAssignment` (juez-submission).
-
-5. **Visibilidad de equipos y submissions**
-
-   * Ver listado de equipos por hackathon:
-
-     * Nombre del equipo.
-     * Cantidad de miembros.
-   * Ver miembros de cada equipo.
-   * Ver submissions de cada equipo:
-
-     * Datos básicos.
-     * Challenge asociado (si lo hay).
-     * Puntuaciones agregadas:
-
-       * Puntaje total.
-       * Promedio por criterio, si se desea.
-
-6. **Leaderboard y resultados**
-
-   * Ver leaderboard global del hackathon.
-   * Ordenar por puntaje total.
-   * Una primera iteración puede mostrar:
-
-     * Nombre del equipo.
-     * Puntaje total.
-   * Extensiones internas:
-
-     * Ver breakdown por criterios y/o por juez.
-   * Exportación:
-
-     * En MVP estricto se puede postergar export a CSV/JSON, pero el diseño debe dejar claro que es relativamente fácil añadirlo.
+**Core Capabilities:**
+- Access judge panel
+- View assigned submissions
+- Evaluate projects using weighted criteria (0-10 scale)
+- Submit scores with optional comments
+- Trigger real-time leaderboard updates
 
 ---
 
-#### 1.2.4 Sponsor / Empresa (nuevo en MVP Pro)
+#### 👔 Organizer / Admin
 
-El sponsor debe poder:
+**Configures hackathons, evaluation criteria, assigns judges, reviews teams/submissions and views leaderboard.**
 
-1. **Autenticarse y vincularse a una organización**
-
-   * Login con Clerk.
-   * `Profile.role = SPONSOR`.
-   * Asociado a una `Organization` de tipo `SPONSOR` vía `OrganizationMember`.
-   * Puede haber varios usuarios sponsor por organización.
-
-2. **Gestionar perfil de empresa**
-
-   * Editar datos de `Organization`:
-
-     * Nombre.
-     * Descripción.
-     * Logo (URL).
-     * Industria/sector.
-   * Estos datos podrán mostrarse:
-
-     * En el detalle del hackathon como “sponsor oficial”.
-     * En la vista sponsor.
-
-3. **Ver hackathones patrocinados**
-
-   * Ruta `/sponsor/hackathons`:
-
-     * Listar hackathones asociados a `Sponsorship` para la `Organization`.
-     * Mostrar tier (Diamante, Platino, Oro, etc.).
-     * Estado del evento.
-   * Solo se puede acceder al detalle de hackathones con `Sponsorship` activo.
-
-4. **Crear y gestionar challenges**
-
-   * Dentro de un hackathon con sponsorship:
-
-     * Crear challenges:
-
-       * Título.
-       * Descripción detallada del reto.
-       * Tags (tecnologías, áreas de interés).
-     * Editar challenges.
-     * Eliminar challenges siempre que esté permitido:
-
-       * Están habilitados mientras el hackathon esté en `DRAFT` o `REGISTRATION`.
-   * Los challenges son “marcadores” que los equipos pueden seleccionar al registrar su submission.
-
-5. **Explorar proyectos**
-
-   * Ver lista de submissions del hackathon.
-   * Filtrar:
-
-     * Solo submissions asociados a challenges de su organización.
-     * Por challenge específico.
-   * Ver detalle de submission:
-
-     * Información de proyecto.
-     * Equipo.
-     * Stack (si se incluye en el perfil de participantes).
-     * Puntaje total cuando haya calificaciones (a partir de `JUDGING`).
-
-6. **Shortlist de favoritos**
-
-   * Marcar submissions como favoritos:
-
-     * Creación de registros en `SponsorShortlist` por `profileId`.
-   * Ver lista de favoritos:
-
-     * Filtro específico en la vista de submissions para mostrar solo shortlist.
-   * En MVP, la shortlist es personal por usuario; en una fase posterior se podrán consolidar favoritos a nivel de `Organization`.
-
-7. **Leaderboard para sponsors**
-
-   * Ver el leaderboard del hackathon:
-
-     * Misma fuente que la vista pública/interna.
-   * Filtros UI:
-
-     * Ver solo equipos asociados a sus challenges.
-   * Beneficio:
-
-     * Sponsors ven rápidamente qué equipos destacados responden a sus retos.
+**Core Capabilities:**
+- Create and configure hackathons
+- Define evaluation criteria with weights
+- Manage hackathon state transitions (DRAFT → REGISTRATION → RUNNING → JUDGING → FINISHED)
+- Assign judges to hackathons/submissions
+- Configure sponsorships
+- View comprehensive results and leaderboards
 
 ---
 
-### 1.3 Requisitos no funcionales del MVP
+#### 🏢 Sponsor / Company
 
-Se mantienen y refuerzan los requisitos del documento original:
+**Represents a sponsoring organization of the hackathon. Can manage company profile, define challenges in hackathons where they have sponsorship, navigate associated projects and mark favorites (shortlist).**
 
-1. **Performance**
+**Core Capabilities:**
+- Link to organization profile
+- Manage company information (name, logo, industry)
+- View sponsored hackathons with tier levels
+- Create and manage challenges
+- Browse submissions by challenge
+- Build shortlist of promising projects
+- View filtered leaderboard
 
-   * Leaderboard:
-
-     * Recalcular (vía query) y mostrar cambios en < 1s tras un `score_update` desde la perspectiva del cliente.
-     * Los cálculos de agregación deben estar optimizados con índices adecuados y consultas específicas.
-   * Escenarios previstos:
-
-     * Hasta ~500 participantes.
-     * ~100 equipos.
-     * ~300–400 submissions.
-
-2. **Escalabilidad**
-
-   * Diseño orientado a:
-
-     * Separar dominio (services/repositories) de framework (Next.js).
-     * Facilitar crecimiento a múltiples hackathones simultáneos.
-   * Uso de Prisma + Postgres para permitir:
-
-     * Migraciones controladas.
-     * Optimización de queries con índices.
-
-3. **Seguridad**
-
-   * Autenticación con Clerk (sesiones, JWT, etc.).
-   * Autorización con RBAC centralizado (`core/rbac.ts`).
-   * Validación estricta con Zod en todas las entradas externas:
-
-     * Actions de Next.
-     * Route Handlers.
-   * No exponer acciones críticas (crear hackathon, scores, challenges, shortlist) sin:
-
-     * Usuario autenticado.
-     * Verificación explícita de rol y ownership (entidad asociada).
-
-4. **Observabilidad**
-
-   * Integración con Sentry:
-
-     * Captura de errores en acciones y servicios.
-     * Tags por `hackathon_id`, `user_id`, `role`, `organization_id` cuando aplique.
-   * Logs básicos por consola a nivel aplicación para debugging durante dev/staging.
-
-5. **Mantenibilidad**
-
-   * Código modular por dominio (`modules/*`).
-   * Capas claras:
-
-     * `actions` → `services` → `repositories`.
-   * Esquema Prisma:
-
-     * Se considera la **fuente de verdad** del modelo de datos.
-     * Toda modificación estructural pasa por migraciones.
+> **Note:** Although the original document considered sponsors "out of scope" for the first MVP, this **MVP Pro** includes them with initial operational but not advanced scope (no complex reports or payments yet).
 
 ---
 
-## 2. Arquitectura Técnica
+### 2.2 Functional Flows by Role
 
-### 2.1 Visión General
+#### 2.2.1 Participant / Hacker Flow
 
-La arquitectura del MVP Pro es un **monolito Next.js (App Router, RSC-first)**:
+##### **1. Authentication**
 
-* **Frontend y backend interno** en el mismo repo.
-* UI construida con React:
+- **Registration / login via Clerk**
+- Creation/loading of **Profile** associated with Clerk's `userId`
+- Complete profile with:
+  - Name
+  - Primary tech stack (optional)
+  - Preferred technical role (frontend, backend, data, etc., optional)
 
-  * Server Components para vistas de lectura intensiva (detalle de hackathon, leaderboard, etc.).
-  * Client Components cuando se requiera interacción (formularios, realtime).
-* Backend implementado con:
+##### **2. View Available Hackathons**
 
-  * Server Actions en componentes.
-  * Route Handlers (`app/api/*`) para endpoints específicos (ej. `GET /api/leaderboard`).
+- **Route:** `/dashboard`
+  - Display list of hackathons open for registration (`status = REGISTRATION`)
+  - Display hackathons already participating in (any state)
+- Each hackathon should display:
+  - Name, short description
+  - Key dates
+  - Current state
+  - Visible sponsors and their challenges (informative)
 
-Componentes principales:
+##### **3. Participate in a Hackathon**
 
-* **Next.js** como capa web.
-* **PostgreSQL en Supabase** como base de datos.
-* **Prisma** como ORM, gestor de migraciones y cliente tipado.
-* **Supabase Realtime** escuchando cambios en la tabla `Score` (y opcionalmente vistas derivadas).
-* **Clerk** como servicio de autenticación.
-* **RBAC** en `core/rbac.ts`.
-* **Zod** para validar inputs en todas las acciones críticas.
-* **Sentry** para observabilidad y seguimiento de errores.
+- From hackathon detail (`/hackathons/[hackathonId]`):
+  - View complete details: rules, dates, sponsors, general criteria
+  - Join as participant:
+    - Create participation record (implicit via `TeamMember`/registration or specific entity)
+- System must validate:
+  - Hackathon is in `REGISTRATION` state (or configuration that allows it)
+  - User has `Profile` created
+
+##### **4. Team Management**
+
+**Create Team:**
+- Fields: name, optional description
+- Mandatory association with hackathon
+- Generation of unique invitation code (`code`)
+- Automatic creation of `TeamMember` for creator
+
+**Join Existing Team:**
+- Enter team invitation code
+- Validations:
+  - Team belongs to hackathon
+  - Hackathon allows new members (state)
+  - Member limit not exceeded (if defined)
+- View team members
+- Share invitation code
+
+**MVP Limitations:**
+- Member removal not implemented
+- No complex internal roles (owner and members without internal permission hierarchy)
+
+##### **5. Submit Project**
+
+- **One final submission per team per hackathon** (MVP invariant)
+- **Minimum fields:**
+  - Project title
+  - Short description
+  - Repository URL (GitHub, etc.)
+  - Demo URL (if applicable)
+  - Optional additional links
+  - Optional `challengeId` to indicate which Sponsor challenge the project addresses
+
+**Validations:**
+- User must be team member
+- Team must belong to hackathon
+- Hackathon must be in `RUNNING` state
+- Must be within submission window (before `judgingStartsAt`)
+
+**Behavior:**
+- If team has no submission, create one
+- If already exists, can edit submission while hackathon is in `RUNNING`
+- No new submissions or edits allowed if hackathon is in `JUDGING` or `FINISHED`
+
+##### **6. View Leaderboard**
+
+- View team position in ranking at `/hackathons/[hackathonId]/leaderboard`
+- View global team rankings with scores:
+  - Total score (weighted sum of criteria)
+- **Real-time updated leaderboard:**
+  - Each new or updated `Score` by a judge should be reflected in <1s in participant view
 
 ---
 
-### 2.2 Estructura del repositorio (MVP)
+#### 2.2.2 Judge Flow
 
-Se mantiene la estructura base del documento original, extendida con módulos para sponsors:
+##### **1. Access Judge Panel**
+
+- **Route:** `/judge`
+  - List of hackathons where `Profile` has `JUDGE` role or is assigned as judge
+  - Show hackathon state (RUNNING, JUDGING, FINISHED)
+- Select hackathon to view projects for evaluation (normally active in `JUDGING`)
+
+##### **2. Evaluate Submissions**
+
+- List of assigned submissions (simple MVP mode: all hackathon submissions; advanced optional mode: `JudgeAssignment`)
+- For each submission:
+  - View detail:
+    - Team data (name, members)
+    - Project data (title, description, URLs)
+    - Associated challenge (if applicable)
+  - View hackathon evaluation criteria:
+    - Examples: Innovation, Impact, Technical Execution
+    - Each criterion has a weight (1-100) defined by organizer
+  - Enter score per criterion:
+    - Integer value (e.g., 0-10)
+    - Defined by platform; range validated
+
+##### **3. Save Score**
+
+When submitting scores:
+
+**Persistence:**
+- Perform `upsert` of `Score` for each `(submissionId, judgeId, criterionId)`
+
+**Recalculate total score:**
+- System must be able to query submission's total score as weighted sum of criteria
+- Can be query calculation or pre-aggregation if optimized later
+
+**Trigger leaderboard update:**
+- Supabase Realtime:
+  - `postgres_changes` event on `Score` table
+  - Subscribed clients (participant, organizer, sponsor leaderboards) re-fetch data
+
+##### **4. Edit Score (Optional in MVP)**
+
+- Allow updating scores while hackathon is in `JUDGING` state
+- Restriction:
+  - Cannot modify scores if hackathon is `FINISHED`
+- Each change must also trigger leaderboard updates
+
+---
+
+#### 2.2.3 Organizer / Admin Flow
+
+##### **1. Authenticate with Admin/Organizer Role**
+
+- Role assignment:
+  - Can be done initially via seeds or simple internal panel
+- Authentication via Clerk
+- `Profile.role` in `{ORGANIZER, ADMIN}`
+
+##### **2. Create and Manage Hackathons**
+
+**Create Hackathon:**
+- Name
+- Slug (unique)
+- Description
+- Key dates:
+  - Registration opens (`registrationOpensAt`)
+  - Registration closes (`registrationClosesAt`)
+  - Hackathon starts (`startsAt` or `runningStartsAt`)
+  - Hackathon ends (`endsAt` or `runningEndsAt`)
+  - Judging starts (`judgingStartsAt`)
+  - Judging ends (`judgingEndsAt`)
+- Initial state: `DRAFT`
+
+**Change Hackathon State:**
+- Follow simple rules: `DRAFT` → `REGISTRATION` → `RUNNING` → `JUDGING` → `FINISHED`
+
+**Validations:**
+- Don't allow transition to `RUNNING` if minimum criteria not defined
+- Don't allow transition to `JUDGING` if at least one judge not assigned (recommended rule)
+- Validate date coherence (registration before running, running before judging, etc.)
+
+##### **3. Evaluation Criteria**
+
+Define criteria for a hackathon:
+- Name
+- Short description
+- Weight (1-100)
+
+**Operations:**
+- Create criterion
+- Edit criterion
+- Delete criterion if no associated scores (or use soft-delete if preferred)
+
+**Validations:**
+- Weight > 0
+- Optional: validate that sum of weights is 100 (recommended but not mandatory in MVP; can be used as UI warning)
+
+##### **4. Judge Management**
+
+- View list of users with `JUDGE` role
+- Assign judges to a hackathon:
+  - Save relationship between `Profile` (JUDGE) and `Hackathon`
+- Assign judges to submissions (optional/future mode):
+  - Minimum in MVP: all judges evaluate all submissions
+  - Future extension: `JudgeAssignment` table (judge-submission)
+
+##### **5. Teams and Submissions Visibility**
+
+- View team listing by hackathon:
+  - Team name
+  - Number of members
+- View team members
+- View team submissions:
+  - Basic data
+  - Associated challenge (if any)
+  - Aggregated scores:
+    - Total score
+    - Average per criterion, if desired
+
+##### **6. Leaderboard and Results**
+
+- View global hackathon leaderboard
+- Sort by total score
+- First iteration can show:
+  - Team name
+  - Total score
+- Internal extensions:
+  - View breakdown by criteria and/or by judge
+- Export:
+  - In strict MVP can postpone CSV/JSON export, but design should make clear it's relatively easy to add
+
+---
+
+#### 2.2.4 Sponsor / Company Flow
+
+##### **1. Authenticate and Link to Organization**
+
+- Login with Clerk
+- `Profile.role = SPONSOR`
+- Associated with `Organization` of type `SPONSOR` via `OrganizationMember`
+- Multiple sponsor users per organization possible
+
+##### **2. Manage Company Profile**
+
+Edit `Organization` data:
+- Name
+- Description
+- Logo (URL)
+- Industry/sector
+
+These data can be displayed:
+- In hackathon detail as "official sponsor"
+- In sponsor view
+
+##### **3. View Sponsored Hackathons**
+
+- **Route:** `/sponsor/hackathons`
+  - List hackathons associated with `Sponsorship` for the `Organization`
+  - Show tier (Diamond, Platinum, Gold, etc.)
+  - Event state
+- Only can access detail of hackathons with active `Sponsorship`
+
+##### **4. Create and Manage Challenges**
+
+Within a sponsored hackathon:
+
+**Create Challenges:**
+- Title
+- Detailed challenge description
+- Tags (technologies, areas of interest)
+
+**Edit/Delete Challenges:**
+- Enabled while hackathon is in `DRAFT` or `REGISTRATION`
+
+Challenges are "markers" that teams can select when registering their submission.
+
+##### **5. Explore Projects**
+
+- View hackathon submissions list
+- Filter:
+  - Only submissions associated with organization's challenges
+  - By specific challenge
+- View submission detail:
+  - Project information
+  - Team
+  - Stack (if included in participant profiles)
+  - Total score when there are scores (from `JUDGING` onwards)
+
+##### **6. Favorites Shortlist**
+
+- Mark submissions as favorites:
+  - Create records in `SponsorShortlist` by `profileId`
+- View favorites list:
+  - Specific filter in submissions view to show only shortlist
+- In MVP, shortlist is personal per user; in later phase can consolidate favorites at `Organization` level
+
+##### **7. Sponsor Leaderboard**
+
+- View hackathon leaderboard:
+  - Same source as public/internal view
+- UI filters:
+  - View only teams associated with their challenges
+- Benefit:
+  - Sponsors quickly see which top teams address their challenges
+
+---
+
+### 2.3 Non-Functional Requirements
+
+#### 🚀 Performance
+
+**Leaderboard:**
+- Recalculate (via query) and show changes in <1s after a `score_update` from client perspective
+- Aggregation calculations must be optimized with proper indexes and specific queries
+
+**Expected Scenarios:**
+- Up to ~500 participants
+- ~100 teams
+- ~300-400 submissions
+
+#### 📈 Scalability
+
+**Design oriented to:**
+- Separate domain (services/repositories) from framework (Next.js)
+- Facilitate growth to multiple simultaneous hackathons
+
+**Use of Prisma + Postgres to allow:**
+- Controlled migrations
+- Query optimization with indexes
+
+#### 🔒 Security
+
+- **Authentication** with Clerk (sessions, JWT, etc.)
+- **Authorization** with centralized RBAC (`core/rbac.ts`)
+- **Strict validation** with Zod on all external inputs:
+  - Next Actions
+  - Route Handlers
+- **Don't expose critical actions** (create hackathon, scores, challenges, shortlist) without:
+  - Authenticated user
+  - Explicit role and ownership verification (associated entity)
+
+#### 📊 Observability
+
+**Integration with Sentry:**
+- Error capture in actions and services
+- Tags by `hackathon_id`, `user_id`, `role`, `organization_id` when applicable
+
+**Basic console logs** at application level for debugging during dev/staging
+
+#### 🛠️ Maintainability
+
+- **Modular code** by domain (`modules/*`)
+- **Clear layers:**
+  - `actions` → `services` → `repositories`
+- **Prisma Schema:**
+  - Considered **source of truth** of data model
+  - All structural modifications go through migrations
+
+---
+
+## 3. Technical Architecture
+
+### 3.1 Overview
+
+The MVP Pro architecture is a **Next.js monolith (App Router, RSC-first)**:
+
+**Frontend and internal backend** in the same repo:
+- UI built with React:
+  - Server Components for read-intensive views (hackathon detail, leaderboard, etc.)
+  - Client Components when interaction required (forms, realtime)
+
+**Backend implemented with:**
+- Server Actions in components
+- Route Handlers (`app/api/*`) for specific endpoints (e.g., `GET /api/leaderboard`)
+
+**Main Components:**
+
+| Component | Technology | Purpose |
+|-----------|-----------|---------|
+| **Web Layer** | Next.js 15 | App Router, RSC, Server Actions |
+| **Database** | PostgreSQL (Supabase) | Relational data with Realtime |
+| **ORM** | Prisma | Type-safe client, migrations manager |
+| **Realtime** | Supabase Realtime | Listening to `Score` table changes |
+| **Auth** | Clerk | Authentication service |
+| **RBAC** | `core/rbac.ts` | Permission helpers |
+| **Validation** | Zod | Validate inputs in all critical actions |
+| **Monitoring** | Sentry | Observability and error tracking |
+
+---
+
+### 3.2 Repository Structure (MVP)
 
 ```txt
 puntohack/
   package.json
   prisma/
-    schema.prisma
-    migrations/
-    seeds/
+    schema.prisma          # Database schema (source of truth)
+    migrations/            # Database migrations
+    seeds/                 # Seed data
+  
   src/
-    app/
+    app/                   # Next.js App Router
       layout.tsx
-      page.tsx                # landing / bienvenida
-
+      page.tsx             # Landing / welcome
+      
       dashboard/
         page.tsx
-
+      
       hackathons/
         [hackathonId]/
-          page.tsx            # detalle del hackathon
+          page.tsx         # Hackathon detail
           leaderboard/
-            page.tsx          # leaderboard (server + client)
-
+            page.tsx       # Leaderboard (server + client)
+      
       admin/
         layout.tsx
-        page.tsx              # resumen admin
+        page.tsx           # Admin summary
         hackathons/
-          page.tsx            # listar hackathones
+          page.tsx         # List hackathons
           create/
             page.tsx
           [hackathonId]/
-            page.tsx          # gestionar hackathon (config, criterios, jueces, resultados)
-
+            page.tsx       # Manage hackathon
+      
       judge/
-        page.tsx              # hackathones/submissions asignados
+        page.tsx           # Assigned hackathons/submissions
         submissions/
           [submissionId]/
-            page.tsx          # calificar submission
-
+            page.tsx       # Score submission
+      
       sponsor/
-        page.tsx              # overview sponsor (org + hackathons)
+        page.tsx           # Sponsor overview
         organization/
           edit/
-            page.tsx          # editar perfil de empresa
+            page.tsx       # Edit company profile
         hackathons/
-          page.tsx            # listar hackathones patrocinados
+          page.tsx         # List sponsored hackathons
           [hackathonId]/
-            page.tsx          # overview (tabs: challenges, submissions, shortlist)
-
+            page.tsx       # Overview (tabs: challenges, submissions, shortlist)
+      
       api/
         leaderboard/
-          route.ts            # GET leaderboard JSON
-        # otras APIs si se necesitan
-
-    core/
-      db.ts                   # Prisma client
-      auth.ts                 # Clerk + Profile resolver
-      rbac.ts                 # helpers de permisos, including SPONSOR
-      realtime.ts             # cliente Supabase Realtime (browser)
-      errors.ts               # helpers de error + Sentry
-      config.ts               # manejo de env vars, constantes
-
-    modules/
+          route.ts         # GET leaderboard JSON
+    
+    core/                  # Core infrastructure
+      db.ts                # Prisma client
+      auth.ts              # Clerk + Profile resolver
+      rbac.ts              # Permission helpers (including SPONSOR)
+      realtime.ts          # Supabase Realtime client (browser)
+      errors.ts            # Error helpers + Sentry
+      config.ts            # Environment variable management
+    
+    modules/               # Domain modules
       users/
         schemas.ts
         repository.ts
         service.ts
-
+      
       hackathons/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       teams/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       submissions/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       judging/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       leaderboard/
-        queries.ts            # operaciones de lectura optimizadas
-        service.ts            # lógica de cálculo / agregación
-
+        queries.ts         # Optimized read operations
+        service.ts         # Calculation/aggregation logic
+      
       organizations/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       sponsorships/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       challenges/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+      
       sponsorShortlist/
         schemas.ts
         repository.ts
         service.ts
         actions.ts
-
+    
     lib/
-      ui/                     # componentes UI (botones, tablas, layouts, etc.)
+      ui/                  # UI components (buttons, tables, layouts, etc.)
       utils/
         dates.ts
         formatting.ts
@@ -619,67 +635,63 @@ puntohack/
 
 ---
 
-### 2.3 Patrones de diseño internos
+### 3.3 Internal Design Patterns
 
-Se conserva el patrón de capas por módulo descrito en el documento original:
+#### 3.3.1 Layers per Module
 
-#### 2.3.1 Capas por módulo
+Each domain module follows this structure:
 
-Cada módulo de dominio sigue esta estructura:
+**`schemas.ts`**
+- Zod schemas for inputs/outputs:
+  - Creation/update DTOs
+  - Search filters
 
-* `schemas.ts`
+**`repository.ts`**
+- Pure functions using Prisma:
+  - No permission logic
+  - No knowledge of Next or HTTP
 
-  * Esquemas Zod para inputs/outputs:
+**`service.ts`**
+- Orchestration:
+  - Zod validation (if not done in previous layer)
+  - Calls to `repository`
+  - Business logic (dates, limits, states, RBAC rules)
+  - Use of `core/rbac` to verify permissions
+  - Caching / invalidation (revalidateTag) when applicable
 
-    * DTOs de creación/actualización.
-    * Filtros de búsqueda.
-* `repository.ts`
+**`actions.ts`**
+- Server Actions (or API handlers) that expose functionality to UI:
+  - Receive `FormData` or typed input
+  - Call services
+  - Transform errors into responses for UI
 
-  * Funciones puras que usan Prisma:
-
-    * Sin lógica de permisos.
-    * Sin conocimiento de Next ni HTTP.
-* `service.ts`
-
-  * Orquestación:
-
-    * Validación Zod (si no se hizo en la capa anterior).
-    * Llamadas a `repository`.
-    * Lógica de negocio (fechas, límites, estados, reglas de RBAC).
-    * Uso de `core/rbac` para verificar permisos.
-    * Caching / invalidación (revalidateTag) cuando aplique.
-* `actions.ts`
-
-  * Server Actions (o API handlers) que exponen la funcionalidad al UI:
-
-    * Reciben `FormData` o input tipado.
-    * Llaman a los servicios.
-    * Transforman errores en respuestas para UI.
-
-Beneficios:
-
-* Los `services` se pueden reutilizar desde actions, route handlers y, a futuro, desde otros procesos (workers, microservicios).
-* El dominio está desacoplado del framework, facilitando migraciones futuras si se decide extraer un backend separado.
+**Benefits:**
+- `services` can be reused from actions, route handlers, and in future, from other processes (workers, microservices)
+- Domain is decoupled from framework, facilitating future migrations if deciding to extract a separate backend
 
 ---
 
-## 3. Modelo de Datos (Prisma / Postgres)
+## 4. Data Model (Prisma / Postgres)
 
-### 3.1 Entidades clave (originales)
+### 4.1 Key Entities
 
-Se mantienen las entidades del documento anterior:
+**Core Domain:**
+- `Profile` – Internal user with role and metadata
+- `Hackathon` – Central event
+- `Team` – Team within a hackathon
+- `TeamMember` – User-team relationship
+- `Submission` – Project delivered by team
+- `Criterion` – Evaluation criterion
+- `Score` – Score by judge per criterion
 
-* `Profile` – usuario interno con rol y metadata.
-* `Hackathon` – evento central.
-* `Team` – equipo dentro de un hackathon.
-* `TeamMember` – relación usuario-equipo.
-* `Submission` – proyecto entregado por un equipo.
-* `Criterion` – criterio de evaluación.
-* `Score` – calificación por criterio y juez.
+**Sponsor Domain:**
+- `Organization` – Sponsor company
+- `OrganizationMember` – Organization user memberships
+- `Sponsorship` – Organization-hackathon relationship with tier
+- `Challenge` – Sponsor-defined challenge
+- `SponsorShortlist` – Sponsor's favorite submissions
 
-Además, en el MVP Pro se agregan entidades relacionadas con sponsors.
-
-### 3.2 Definición Prisma base (actualizada con SPONSOR)
+### 4.2 Base Prisma Definition (Updated with SPONSOR)
 
 ```prisma
 enum HackathonStatus {
@@ -767,7 +779,7 @@ model Submission {
   description String?
   repoUrl     String?
   demoUrl     String?
-  extraLinks  String?   // JSON string o texto simple
+  extraLinks  String?   // JSON string or plain text
   createdAt   DateTime  @default(now())
 
   scores      Score[]
@@ -782,7 +794,7 @@ model Criterion {
   hackathonId String
   name        String
   description String?
-  weight      Int      // peso relativo
+  weight      Int      // Relative weight
   createdAt   DateTime @default(now())
 
   scores      Score[]
@@ -807,7 +819,7 @@ model Score {
 }
 ```
 
-### 3.3 Entidades para Sponsor
+### 4.3 Sponsor Entities
 
 ```prisma
 enum OrganizationType {
@@ -874,7 +886,7 @@ model Challenge {
   sponsorshipId  String
   title          String
   description    String
-  tags           String?       // JSON string o CSV de tags
+  tags           String?       // JSON string or CSV tags
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -893,43 +905,36 @@ model SponsorShortlist {
 }
 ```
 
-### 3.4 Índices y consideraciones
+### 4.4 Indexes and Considerations
 
-Se mantienen los índices del documento original y se recomiendan algunos para las nuevas entidades:
+**Recommended Indexes:**
+- `Submission(hackathonId, teamId)`
+- `Score(submissionId)`
+- `Score(hackathonId)`
+- `TeamMember(teamId, profileId)`
+- `Hackathon(slug)`
+- `Sponsorship(organizationId, hackathonId)`
+- `Challenge(hackathonId, sponsorshipId)`
+- `SponsorShortlist(profileId, submissionId)` (already guaranteed by `@@unique`)
 
-* `Submission(hackathonId, teamId)`.
-* `Score(submissionId)`.
-* `Score(hackathonId)`.
-* `TeamMember(teamId, profileId)`.
-* `Hackathon(slug)`.
-* `Sponsorship(organizationId, hackathonId)`.
-* `Challenge(hackathonId, sponsorshipId)`.
-* `SponsorShortlist(profileId, submissionId)` (ya garantizado por `@@unique`).
-
-Invariantes:
-
-* Un equipo solo puede tener **1 submission final** por hackathon:
-
-  * `@@unique([hackathonId, teamId])` en `Submission` si se desea endurecer la restricción.
-* Un `Profile` solo puede shortlist un submission una vez:
-
-  * `@@unique([profileId, submissionId])` en `SponsorShortlist`.
+**Invariants:**
+- A team can only have **1 final submission** per hackathon:
+  - `@@unique([hackathonId, teamId])` in `Submission` if you want to harden the constraint
+- A `Profile` can only shortlist a submission once:
+  - `@@unique([profileId, submissionId])` in `SponsorShortlist`
 
 ---
 
-## 4. Autenticación y Autorización (Auth & RBAC)
+## 5. Authentication & Authorization (Auth & RBAC)
 
-### 4.1 Auth con Clerk
+### 5.1 Auth with Clerk
 
-Se mantiene el enfoque original:
+Clerk handles:
+- Registration/login
+- Sessions (secure cookies)
+- Email/password and social login
 
-* Clerk maneja:
-
-  * Registro/login.
-  * Sesiones (cookies seguras).
-  * Email/password y social login.
-
-En el backend:
+**Backend Integration:**
 
 ```ts
 // core/auth.ts
@@ -954,9 +959,7 @@ export async function getCurrentUser() {
 }
 ```
 
-Para sponsors:
-
-* Se puede añadir un helper que cargue organización por defecto del usuario:
+**For Sponsors:**
 
 ```ts
 export async function getCurrentSponsorContext() {
@@ -972,17 +975,16 @@ export async function getCurrentSponsorContext() {
 }
 ```
 
-### 4.2 RBAC
+### 5.2 RBAC
 
-Roles:
+**Roles:**
+- `PARTICIPANT`
+- `JUDGE`
+- `ORGANIZER`
+- `ADMIN`
+- `SPONSOR`
 
-* `PARTICIPANT`
-* `JUDGE`
-* `ORGANIZER`
-* `ADMIN`
-* `SPONSOR`
-
-Helpers (ejemplo en `core/rbac.ts`):
+**Helper Examples (`core/rbac.ts`):**
 
 ```ts
 export function assertRole(user: CurrentUser, allowed: Role[]) {
@@ -996,7 +998,7 @@ export function canManageHackathon(user: CurrentUser, hackathon: Hackathon): boo
 }
 
 export function canScoreSubmission(user: CurrentUser, submission: Submission): boolean {
-  // MVP: cualquier JUDGE asignado al hackathon
+  // MVP: any JUDGE assigned to hackathon
   return user.profile.role === 'JUDGE';
 }
 
@@ -1017,37 +1019,22 @@ export function canManageChallenge(
 }
 ```
 
-Policies generales (se mantienen y se amplían):
+**General Policies:**
 
-* Solo `ORGANIZER` / `ADMIN`:
-
-  * Crear hackathones.
-  * Cambiar estado de hackathon.
-  * Configurar criterios.
-  * Definir sponsorships (conectar sponsor ↔ hackathon).
-
-* Solo `JUDGE`:
-
-  * Crear/editar `Score` sobre submissions que tiene asignados (por hackathon o por asignación explícita).
-
-* Solo `PARTICIPANT`:
-
-  * Crear equipos, unirse a equipos.
-  * Crear/editar submissions del equipo al que pertenece.
-
-* Solo `SPONSOR` (con membership válido):
-
-  * Ver y editar su `Organization`.
-  * Gestionar challenges sobre hackathones donde tiene `Sponsorship`.
-  * Crear shortlists.
+| Role | Permissions |
+|------|-------------|
+| **ORGANIZER/ADMIN** | Create hackathons, change state, configure criteria, define sponsorships |
+| **JUDGE** | Create/edit `Score` on assigned submissions |
+| **PARTICIPANT** | Create teams, join teams, create/edit team submissions |
+| **SPONSOR** | Manage organization, create challenges, build shortlist |
 
 ---
 
-## 5. Validación con Zod
+## 6. Validation Layer
 
-Se mantienen los ejemplos del documento original y se añaden algunos para sponsor:
+### 6.1 Schema Examples
 
-### 5.1 Ejemplos de esquemas (hackathones y scoring)
+**Hackathons:**
 
 ```ts
 // modules/hackathons/schemas.ts
@@ -1068,6 +1055,8 @@ export const CreateHackathonSchema = z.object({
 export type CreateHackathonInput = z.infer<typeof CreateHackathonSchema>;
 ```
 
+**Judging:**
+
 ```ts
 // modules/judging/schemas.ts
 import { z } from 'zod';
@@ -1080,7 +1069,7 @@ export const SubmitScoreSchema = z.object({
 });
 ```
 
-### 5.2 Ejemplos de esquemas (sponsors)
+**Sponsors:**
 
 ```ts
 // modules/organizations/schemas.ts
@@ -1090,9 +1079,7 @@ export const UpdateOrganizationSchema = z.object({
   logoUrl: z.string().url().optional(),
   industry: z.string().max(255).optional(),
 });
-```
 
-```ts
 // modules/challenges/schemas.ts
 export const CreateChallengeSchema = z.object({
   hackathonId: z.string().min(1),
@@ -1102,21 +1089,13 @@ export const CreateChallengeSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
-export const UpdateChallengeSchema = CreateChallengeSchema.extend({
-  id: z.string().min(1),
-});
-```
-
-```ts
 // modules/sponsorShortlist/schemas.ts
 export const ToggleShortlistSchema = z.object({
   submissionId: z.string().min(1),
 });
 ```
 
-### 5.3 Uso en acciones y servicios
-
-Ejemplo original (se conserva):
+### 6.2 Usage in Actions
 
 ```ts
 // modules/judging/actions.ts
@@ -1135,57 +1114,32 @@ export async function submitScoreAction(rawInput: unknown) {
 }
 ```
 
-Ejemplo sponsor:
-
-```ts
-// modules/challenges/actions.ts
-'use server';
-
-import { CreateChallengeSchema } from './schemas';
-import { createChallenge } from './service';
-import { getCurrentUser } from '@/core/auth';
-
-export async function createChallengeAction(rawInput: unknown) {
-  const user = await getCurrentUser();
-  if (!user) throw new Error('Unauthorized');
-
-  const input = CreateChallengeSchema.parse(rawInput);
-  return createChallenge(input, user);
-}
-```
-
 ---
 
-## 6. Supabase Realtime – Diseño de Leaderboard Live
+## 7. Real-time Infrastructure
 
-Se mantiene el diseño original, con pequeñas extensiones:
+### 7.1 Objective
 
-### 6.1 Objetivo
+Every time a judge creates or updates a `Score`, **all connected leaderboard views** update in near real-time (<1s):
+- Participant view
+- Organizer view
+- Sponsor view
 
-* Cada vez que un juez crea o actualiza un `Score`, **todas las vistas de leaderboard** conectadas al hackathon se actualizan en tiempo (casi) real:
+### 7.2 Strategy
 
-  * Vista participante.
-  * Vista organizador.
-  * Vista sponsor.
+Use **Supabase Realtime Postgres Changes** on `Score` table.
 
-### 6.2 Estrategia
-
-* Usar **Postgres Changes** de Supabase Realtime sobre la tabla `Score`.
-* Filtro por hackathon:
-
-  * Añadir columna `hackathonId` en `Score` (denormalización controlada).
-  * O crear una `VIEW` que exponga `hackathonId` derivada de `Submission`.
-
-Para simplificar, el MVP Pro usa el enfoque de denormalización:
+**Hackathon Filtering:**
+- Add `hackathonId` column in `Score` (controlled denormalization)
 
 ```prisma
 model Score {
   // ...
-  hackathonId String   // guardado en el momento de crear score
+  hackathonId String   // Stored at score creation
 }
 ```
 
-### 6.3 Cliente Realtime
+### 7.3 Realtime Client
 
 ```ts
 // core/realtime.ts
@@ -1235,11 +1189,9 @@ export function useLeaderboardRealtime(hackathonId: string, onChange: () => void
 }
 ```
 
-### 6.4 Integración en el leaderboard
+### 7.4 Leaderboard Integration
 
-Se conserva exactamente el patrón del documento original:
-
-* Página server:
+**Server Page:**
 
 ```ts
 // app/hackathons/[hackathonId]/leaderboard/page.tsx
@@ -1252,7 +1204,7 @@ export default async function LeaderboardPage({ params }: { params: { hackathonI
 }
 ```
 
-* Componente client:
+**Client Component:**
 
 ```ts
 // app/hackathons/[hackathonId]/leaderboard/LeaderboardClient.tsx
@@ -1274,13 +1226,13 @@ export default function LeaderboardClient({ hackathonId, initialData }) {
 
   return (
     <div>
-      {/* Render de la tabla con data */}
+      {/* Render leaderboard table */}
     </div>
   );
 }
 ```
 
-* API simple:
+**API Endpoint:**
 
 ```ts
 // app/api/leaderboard/route.ts
@@ -1299,28 +1251,15 @@ export async function GET(req: Request) {
 }
 ```
 
-Sponsors usan el mismo endpoint y realtime, agregando filtros client-side por `challengeId` y shortlist cuando corresponda.
-
 ---
 
-## 7. Observabilidad y Manejo de Errores
+## 8. Observability & Error Handling
 
-### 7.1 Sentry
+### 8.1 Sentry
 
-Se mantiene la estrategia original:
-
-* Integración con Sentry en:
-
-  * `next.config.mjs`.
-  * Inicialización global (según SDK).
-* Convención:
-
-  * Capturar errores en actions y services con contexto:
-
-    * `hackathon_id`
-    * `user_id`
-    * `role`
-    * `organization_id` (cuando aplique, para sponsors)
+**Integration:**
+- `next.config.mjs`
+- Global initialization
 
 ```ts
 // core/errors.ts
@@ -1333,155 +1272,125 @@ export function captureError(error: unknown, context?: Record<string, any>) {
 }
 ```
 
-### 7.2 Estrategia de errores
+**Contextual Tags:**
+- `hackathon_id`
+- `user_id`
+- `role`
+- `organization_id` (for sponsors)
 
-* En `services`:
+### 8.2 Error Strategy
 
-  * Lanzar errores de dominio como `ForbiddenError`, `ValidationError`, `NotFoundError`.
-* En `actions`:
+**In `services`:**
+- Throw domain errors: `ForbiddenError`, `ValidationError`, `NotFoundError`
 
-  * Capturar errores y:
-
-    * Mapear a errores de formulario (ej. `formState.errors`).
-    * Reportar a Sentry en background.
-    * Evitar exponer detalles internos al usuario final.
-
----
-
-## 8. Configuración y Entornos
-
-### 8.1 Variables de entorno
-
-Se mantiene la organización original:
-
-* `.env.local` (no se versiona).
-* `.env.example` como plantilla.
-
-Variables críticas:
-
-* `DATABASE_URL` – conexión a Postgres (Supabase).
-* `NEXT_PUBLIC_SUPABASE_URL`
-* `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-* `CLERK_PUBLISHABLE_KEY`
-* `CLERK_SECRET_KEY`
-* `SENTRY_DSN`
-
-### 8.2 Entornos
-
-* `development`:
-
-  * Supabase proyecto dev.
-  * Clerk dev.
-  * Sentry desactivado o DSN de prueba.
-* `staging` (opcional pero recomendable).
-* `production`:
-
-  * Supabase prod.
-  * Clerk prod.
-  * Sentry prod.
+**In `actions`:**
+- Catch errors and:
+  - Map to form errors (e.g., `formState.errors`)
+  - Report to Sentry in background
+  - Avoid exposing internal details to end user
 
 ---
 
-## 9. Roadmap Técnico del MVP
+## 9. Configuration & Environments
 
-Se mantiene la estructura de fases del documento original, adaptando Fase 2 para incluir sponsors.
+### 9.1 Environment Variables
 
-### Fase 0 – Setup
+**File Structure:**
+- `.env.local` (not versioned)
+- `.env.example` (template)
 
-* Crear proyecto Next.js con App Router.
-* Conectar Prisma a Supabase.
-* Configurar Clerk.
-* Configurar Sentry.
-* Crear estructura base de carpetas (`core/`, `modules/`, `app/`).
+**Critical Variables:**
+- `DATABASE_URL` – Postgres connection (Supabase)
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `CLERK_PUBLISHABLE_KEY`
+- `CLERK_SECRET_KEY`
+- `SENTRY_DSN`
 
-### Fase 1 – Dominio principal (Participant, Judge, Organizer)
+### 9.2 Environments
 
-* Implementar modelos Prisma mínimos:
-
-  * Profile, Hackathon, Team, TeamMember, Submission, Criterion, Score.
-* Implementar seeds:
-
-  * 1 hackathon demo.
-  * ~10 equipos.
-  * ~20 usuarios (con roles PARTICIPANT/JUDGE/ORGANIZER).
-* Implementar flujos base:
-
-  * Crear hackathon (admin).
-  * Crear equipo + unirse (participant).
-  * Crear submission.
-  * Crear criterios.
-  * Calificar submission (judge).
-  * Leaderboard simple (sin realtime aún).
-
-### Fase 2 – Realtime + Sponsor
-
-1. **Realtime**
-
-   * Configurar Supabase Realtime sobre `Score`.
-   * Implementar `useLeaderboardRealtime`.
-   * Integrarlo en la página de leaderboard.
-
-2. **Sponsor**
-
-   * Añadir entidades:
-
-     * Organization, OrganizationMember, Sponsorship, Challenge, SponsorShortlist.
-   * Flujos:
-
-     * Sponsor:
-
-       * Edición de organización.
-       * Ver hackathones patrocinados.
-       * Crear/editar challenges.
-       * Ver submissions filtrados por challenges.
-       * Marcar favoritos (shortlist).
-     * Organizer:
-
-       * Crear sponsorships y asociarlos a hackathones.
-
-### Fase 3 – Endurecimiento
-
-* RBAC completo y validado en todos los servicios.
-* Validación Zod en todos los flujos críticos.
-* Mensajes de error amigables y consistentes.
-* Revisión de índices en DB.
-* Pruebas manuales tipo E2E:
-
-  * login → crear equipo → subir submission → calificar → ver leaderboard.
-  * login sponsor → crear challenge → ver submissions asociados → shortlist.
+| Environment | Database | Auth | Monitoring |
+|-------------|----------|------|------------|
+| **Development** | Supabase Dev | Clerk Dev | Sentry Dev/Off |
+| **Staging** | Supabase Staging | Clerk Staging | Sentry Staging |
+| **Production** | Supabase Prod | Clerk Prod | Sentry Prod |
 
 ---
 
-## 10. Futuras Extensiones (fuera del MVP, pero previstas)
+## 10. Technical Roadmap
 
-Se mantiene el espíritu original, ajustando sponsors a su nueva realidad:
+### Phase 0: Setup ✅
+- [x] Create Next.js project with App Router
+- [x] Connect Prisma to Supabase
+- [x] Configure Clerk
+- [x] Configure Sentry
+- [x] Create base folder structure (`core/`, `modules/`, `app/`)
 
-* **Sponsors / Empresas (avanzado)**:
+### Phase 1: Core Domain 🚧
+- [ ] Implement minimal Prisma models
+- [ ] Implement seeds
+- [ ] Implement base flows:
+  - [ ] Create hackathon (admin)
+  - [ ] Create/join team (participant)
+  - [ ] Create submission
+  - [ ] Define criteria
+  - [ ] Score submission (judge)
+  - [ ] Simple leaderboard (no realtime yet)
 
-  * Reportes dedicados tipo `SponsorReport`:
+### Phase 2: Realtime + Sponsors 📋
+1. **Realtime:**
+   - [ ] Configure Supabase Realtime on `Score`
+   - [ ] Implement `useLeaderboardRealtime`
+   - [ ] Integrate into leaderboard page
 
-    * Contactos, métricas específicas por challenge.
-    * Export en PDF/CSV.
-  * Integración con pagos para tiers de sponsorship (Diamante/Platino/Oro).
+2. **Sponsor:**
+   - [ ] Add entities: Organization, OrganizationMember, Sponsorship, Challenge, SponsorShortlist
+   - [ ] Sponsor flows
+   - [ ] Organizer flows for sponsorships
 
-* **Métricas avanzadas**:
+### Phase 3: Hardening 🔒
+- [ ] Complete RBAC implementation
+- [ ] Zod validation on all critical flows
+- [ ] Friendly and consistent error messages
+- [ ] Database index review
+- [ ] Manual E2E testing
 
-  * Tablas `ParticipantStats`, `TeamStats`, `HackathonInsights`.
-  * Dashboards de analítica para organizers y sponsors.
+---
 
-* **IA & análisis avanzado**:
+## 11. Future Extensions
 
-  * Análisis cualitativo de submissions.
-  * Semántica de proyectos para matching con necesidades de sponsor.
+### 🚀 Advanced Sponsor Features
+- Dedicated reports: `SponsorReport` with contacts, challenge-specific metrics
+- PDF/CSV export
+- Payment integration for sponsorship tiers (Diamond/Platinum/Gold)
 
-* **Turborepo / Ecosistema**:
+### 📊 Advanced Metrics
+- Tables: `ParticipantStats`, `TeamStats`, `HackathonInsights`
+- Analytics dashboards for organizers and sponsors
 
-  * Dividir en `apps/web`, `apps/admin`, `apps/judge`, `apps/sponsor`.
-  * Extraer `packages/db`, `packages/auth`, `packages/ui`, `packages/realtime`.
+### 🤖 AI & Advanced Analysis
+- Qualitative submission analysis
+- Project semantics for sponsor-needs matching
 
-* **API pública**:
+### 🏗️ Turborepo / Ecosystem
+- Split into: `apps/web`, `apps/admin`, `apps/judge`, `apps/sponsor`
+- Extract: `packages/db`, `packages/auth`, `packages/ui`, `packages/realtime`
 
-  * Endpoints REST/GraphQL para:
+### 🌐 Public API
+- REST/GraphQL endpoints for:
+  - List hackathons, teams, results
+  - External platform integrations
 
-    * Listar hackathones, equipos, resultados.
-    * Integrarse con otras plataformas.
+---
+
+<div align="center">
+
+**[⬆ Back to Top](#-technical-design-document)**
+
+---
+
+*Last Updated: November 2025*  
+*Document Version: 1.0*  
+*Status: Active Development*
+
+</div>
